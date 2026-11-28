@@ -493,13 +493,8 @@ static int serve(void) {
         fprintf(stderr, "root-owned network file required: headset_private_ipv4 pc_private_ipv4\n");
         return 1;
     }
-    // FREEBIND retains old-daemon startup compatibility until wlan0 has an IP.
-    int server = lan_listener(lan.listen);
-    if (server < 0) return 1;
-    char ready[32];
-    snprintf(ready, sizeof ready, "%d\n", getppid());
-    if (!atomic_file(ROOT "/ready", ready, 0, 0)) { startup_error("ready", errno); close(server); return 1; }
-    int client = -1;
+    int server = -1, client = -1;
+    bool ready = false;
     char input[256], session[33] = {0};
     size_t used = 0;
     uint64_t seq_last = 0, client_until = 0, refresh = 0, last_control = 0;
@@ -511,9 +506,11 @@ static int serve(void) {
         uint64_t t = now_ms();
         if (access(ROOT "/enabled", F_OK)) break;
         if (t >= next_network) {
-            next_network = t + 1000;
             uint32_t current = wlan_address(server, &mask);
-            if (current && current != lan.listen) {
+            // At boot, FREEBIND can validate the configured endpoint for the
+            // supervisor before DHCP completes. Later retries need a live address.
+            uint32_t bind_address = !next_network && !current ? lan.listen : current;
+            if (current != lan.listen) {
                 if (client >= 0) close(client);
                 client = -1; used = 0; discovered_peer = 0;
                 recovery_failed = !recover_if_owned();
@@ -522,9 +519,17 @@ static int serve(void) {
                 if (multicast >= 0) close(multicast);
                 server = discovery = multicast = -1;
                 lan.listen = current;
-                fprintf(stderr, "pico-mixedvr network-address-changed; restoring before reconnect\n");
+                if (next_network) fprintf(stderr, "pico-mixedvr network-address-changed; restoring before reconnect\n");
             }
-            if (server < 0) server = lan_listener(lan.listen);
+            next_network = t + 1000;
+            if (bind_address && server < 0) server = lan_listener(bind_address);
+            if (server >= 0 && !ready) {
+                char pid[32];
+                snprintf(pid, sizeof pid, "%d\n", getppid());
+                if (!atomic_file(ROOT "/ready", pid, 0, 0)) { startup_error("ready", errno); close(server); return 1; }
+                ready = true;
+            }
+            if (!current && server >= 0) { close(server); server = -1; }
             if (current && server >= 0) {
                 if (discovery < 0) discovery = discovery_socket(lan.listen, false);
                 if (multicast < 0) multicast = discovery_socket(lan.listen, true);
@@ -553,7 +558,15 @@ static int serve(void) {
                              {discovery, POLLIN, 0}, {multicast, POLLIN, 0}};
         int rc = poll(pf, 4, 100);
         if (rc < 0) { if (errno == EINTR) continue; break; }
-        for (unsigned i = 2; i < 4; ++i) if (pf[i].revents & POLLIN) {
+        const short faults = POLLERR | POLLHUP | POLLNVAL;
+        if (pf[0].revents & faults) { close(server); server = -1; }
+        for (unsigned i = 2; i < 4; ++i) {
+            if (pf[i].revents & faults) {
+                close(pf[i].fd);
+                if (i == 2) discovery = -1; else multicast = -1;
+                continue;
+            }
+            if (!(pf[i].revents & POLLIN)) continue;
             char message[LAN_DISCOVERY_SIZE + 1], response[LAN_DISCOVERY_SIZE];
             struct sockaddr_in peer = {0};
             socklen_t size = sizeof peer;
@@ -561,14 +574,14 @@ static int serve(void) {
             uint32_t source = ntohl(peer.sin_addr.s_addr);
             if (n != LAN_DISCOVERY_SIZE || size != sizeof peer || peer.sin_family != AF_INET ||
                 !lan_private(source) || !mask || (source & mask) != (lan.listen & mask) ||
-                client >= 0 || recovery_failed || owned || restore_pending ||
+                server < 0 || discovery < 0 || client >= 0 || recovery_failed || owned || restore_pending ||
                 !lan_discovery_matches(message, (unsigned)n, false, token, NULL)) continue;
             lan_discovery_message(response, true, token, message + 70);
             if (sendto(discovery, response, sizeof response, MSG_NOSIGNAL, (struct sockaddr *)&peer, size) == sizeof response) {
                 discovered_peer = source; discovered_until = now_ms() + 5000;
             }
         }
-        if (pf[0].revents & POLLIN) {
+        if (server >= 0 && (pf[0].revents & POLLIN)) {
             struct sockaddr_in peer = {0};
             socklen_t peer_size = sizeof peer;
             int incoming = accept4(server, (struct sockaddr *)&peer, &peer_size, SOCK_CLOEXEC | SOCK_NONBLOCK);
@@ -578,6 +591,8 @@ static int serve(void) {
                      !(ntohl(peer.sin_addr.s_addr) == discovered_peer && now_ms() < discovered_until)) ||
                     client >= 0 || recovery_failed) close(incoming);
                 else { client = incoming; client_until = now_ms() + 1500; used = 0; seq_last = 0; session[0] = 0; }
+            } else if (errno != EINTR && errno != EAGAIN && errno != ECONNABORTED) {
+                close(server); server = -1;
             }
         }
         if (client < 0) continue;
@@ -627,7 +642,8 @@ static int serve(void) {
     if (multicast >= 0) close(multicast);
     unlink(ROOT "/ready");
     bool ok = restore();
-    return ok ? 0 : 2;
+    if (!ok) return 2;
+    return ready ? 0 : 1;
 }
 
 static int supervise(void) {

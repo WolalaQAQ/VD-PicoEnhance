@@ -62,6 +62,9 @@ class StandaloneTests(unittest.TestCase):
         cls.lib.set_crt(pointers)
         cls.lib.parse_network.argtypes = [C.c_char_p]
         cls.lib.add.argtypes = [C.c_uint64, C.c_int, C.c_char_p]
+        cls.lib.add_fault.argtypes = [C.c_uint64, C.c_int, C.c_int, C.c_int]
+        cls.lib.probe_without_listener.argtypes = [C.POINTER(C.c_uint32)]
+        cls.lib.probe_without_listener.restype = C.c_uint32
         cls.lib.control.argtypes = [C.c_int, C.c_uint64]
         cls.lib.value.argtypes = [C.c_int]
         cls.lib.value.restype = C.c_uint64
@@ -215,6 +218,64 @@ class StandaloneTests(unittest.TestCase):
         self.assertEqual(self.lib.value(13), 0)
         self.assertEqual(self.lib.value(6), 0)
 
+    def test_wlan_probe_without_listener_returns_address_and_mask_and_closes_socket(self):
+        mask = C.c_uint32()
+        self.assertEqual(self.lib.probe_without_listener(C.byref(mask)), 0x0a000002)
+        self.assertEqual(mask.value, 0xffffff00)
+        self.assertEqual(self.lib.value(26), 1)
+        self.assertEqual(self.lib.value(28), 1)
+
+    def test_broken_listener_is_replaced_on_same_ip_and_serves_status(self):
+        # Fixture revents: POLLIN=1, POLLHUP=2, POLLERR=4, POLLNVAL=8.
+        for flags, error in ((3, 0), (4, 0), (8, 0), (1, 22), (1, 9)):
+            with self.subTest(flags=flags, accept_errno=error):
+                self.lib.reset(1)
+                self.lib.add_fault(10100, 0, flags, error)
+                self.event(11100, 1)
+                self.request(1, 'status', time=11200)
+                self.assertEqual(self.lib.run(), 0)
+                self.assertEqual(self.lib.value(22), 2)  # listen calls
+                self.assertEqual(self.lib.value(23), 2)  # invalid and final listener closed
+                self.assertEqual(self.lib.value(19), 1)  # original ready record retained
+                self.assertLessEqual(self.lib.value(27), 14)
+                self.assertEqual(self.lib.answers(), b'VDR1 1 0 1 unobserved ok\n')
+
+    def test_broken_discovery_socket_is_replaced_without_rebinding_tcp(self):
+        for slot, action in ((2, 9), (3, 11)):
+            with self.subTest(slot=slot):
+                self.lib.reset(1)
+                self.lib.add_fault(10100, slot, 5, 0)
+                self.discover(time=11100, action=action)
+                self.assertEqual(self.lib.run(), 0)
+                self.assertEqual(self.lib.value(22), 1)
+                self.assertEqual(self.lib.value(26), 4)  # probe, unicast, multicast, replacement
+                self.assertEqual(self.lib.value(28), 4)
+                self.assertEqual(self.lib.value(25), 1)
+                self.assertLessEqual(self.lib.value(27), 13)
+
+    def test_startup_port_busy_retries_once_per_second_until_listening(self):
+        self.lib.option(13, 1)
+        self.event(12900, 21)  # port released before the fourth bind
+        self.event(13100, 1)
+        self.request(1, 'status', time=13200)
+        self.assertEqual(self.lib.run(), 0)
+        self.assertEqual(self.lib.value(20), 4)
+        self.assertEqual(self.lib.value(29), 13000)  # first ready timestamp
+        self.assertLessEqual(self.lib.value(27), 34)
+        self.assertEqual(self.lib.answers(), b'VDR1 1 0 1 unobserved ok\n')
+
+    def test_address_loss_stops_polling_network_sockets_until_same_ip_returns(self):
+        self.event(11000, 18)  # wlan address gone
+        self.event(13500, 25)  # all four poll slots must be disabled
+        self.event(13900, 24)  # original wlan address back
+        self.event(14100, 1)
+        self.request(1, 'status', time=14200)
+        self.assertEqual(self.lib.run(), 0)
+        self.assertEqual(self.lib.value(20), 2)
+        self.assertEqual(self.lib.value(19), 1)
+        self.assertLessEqual(self.lib.value(27), 44)
+        self.assertEqual(self.lib.answers(), b'VDR1 1 0 1 unobserved ok\n')
+
     def test_original_fixed_protocol_full_mode_cycle_and_disconnect(self):
         self.connect(); self.request(1, 'status')
         self.request(2, 'index', time=10200)
@@ -292,7 +353,7 @@ class StandaloneTests(unittest.TestCase):
 
     def test_headset_address_change_restores_then_rebinds_without_republishing_ready(self):
         self.connect(); self.request(1, 'index')
-        self.event(11100, 10)
+        self.event(11000, 10)
         self.event(11200, 4)
         self.assertEqual(self.lib.run(), 0)
         self.assertEqual(self.lib.value(15), 0x0a000007)
@@ -305,7 +366,7 @@ class StandaloneTests(unittest.TestCase):
     def test_failed_address_change_recovery_keeps_journal_and_refuses_discovery(self):
         self.lib.option(1, 1)
         self.connect(); self.request(1, 'index')
-        self.event(11100, 10)
+        self.event(11000, 10)
         self.discover(time=11200)
         self.assertEqual(self.lib.run(), 2)
         self.assertEqual(self.lib.value(25), 0)

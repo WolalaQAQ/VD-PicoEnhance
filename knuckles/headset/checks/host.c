@@ -68,6 +68,7 @@ struct stat { unsigned st_mode, st_uid; };
 #define EMFILE 24
 #define EADDRINUSE 98
 #define EADDRNOTAVAIL 99
+#define ECONNABORTED 103
 #define errno (*runtime_errno())
 #define ROOT "/data/adb/pico_mixedvr_standalone"
 #define PORT 29744
@@ -112,6 +113,8 @@ static int address_assigned, freebind_set, fail_freebind, port_busy, fail_socket
 static int ready_writes, bind_calls, freebind_calls, listen_calls, server_closes;
 static uint32_t current_address, current_mask;
 static int next_udp, udp_replies, fail_discovery;
+static int fault_fd, fault_flags, accept_error, poll_calls, udp_closes;
+static uint64_t ready_time;
 static char discovery_reply[LAN_DISCOVERY_SIZE + 1];
 static uint64_t now_ms(void) { return clock_ms; }
 static bool settle_inflight(void) { return inflight_ok != 0; }
@@ -121,6 +124,7 @@ static bool atomic_file(const char *path, const char *text, uid_t uid, gid_t gid
     if (!strcmp(path, ROOT "/ready")) {
         if (fail_ready) { errno = EIO; return false; }
         ++ready_writes;
+        ready_time = clock_ms;
     }
     if (!strcmp(path, ROOT "/baseline")) journal_present = 1;
     else if (strcmp(path, ROOT "/lease") && strcmp(path, ROOT "/ready")) ++unsafe;
@@ -172,7 +176,12 @@ static int open(const char *path, int flags) {
 static int fstat(int fd, struct stat *st) { (void)fd; st->st_mode = 0100000; st->st_uid = 0; return 0; }
 static int flock(int fd, int flags) { if (fd != lock_fd || flags != (LOCK_EX | LOCK_NB)) ++unsafe; return legacy_locked ? -1 : 0; }
 static int fsync(int fd) { if (fd != 10) ++unsafe; return 0; }
-static int close(int fd) { if (fd == 90) ++server_closes; return 0; }
+static int close(int fd) {
+    if (fd == fault_fd) fault_fd = -1;
+    if (fd == 90) ++server_closes;
+    if (fd >= 100) ++udp_closes;
+    return 0;
+}
 static int unlink(const char *path) {
     if (!strcmp(path, ROOT "/baseline")) journal_present = 0;
     else if (strcmp(path, ROOT "/ready")) ++unsafe;
@@ -205,7 +214,7 @@ static bool read_small(const char *path, char *out, size_t cap, bool root_only) 
 #include "migration_guard.h"
 #include "core_source.h"
 
-struct event { uint64_t time; int action; char text[256]; };
+struct event { uint64_t time; int action; char text[256]; int slot, flags, error; };
 static struct event events[32], *current;
 static int event_count, event_index;
 static char replies[4096], diagnostics[2048];
@@ -219,7 +228,6 @@ static ssize_t send(int fd, const char *text, size_t length, int flags) {
 static int socket(int domain, int type, int protocol) {
     if (domain != AF_INET || protocol) ++unsafe;
     if (type == (SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK)) {
-        if (fail_discovery) return -1;
         return next_udp++;
     }
     if (type != (SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK)) ++unsafe;
@@ -247,6 +255,7 @@ static int setsockopt(int fd, int level, int name, const void *value, size_t siz
 static int bind(int fd, const struct sockaddr *address, size_t size) {
     const struct sockaddr_in *in = (const struct sockaddr_in *)address;
     if (fd >= 92) {
+        if (fail_discovery) return -1;
         uint32_t ip = ntohl(in->sin_addr.s_addr);
         if (size != sizeof *in || (ip != current_address && ip != 0xeffffffa) || htons(in->sin_port) != PORT) ++unsafe;
         return 0;
@@ -277,6 +286,7 @@ static int accept4(int fd, struct sockaddr *address, socklen_t *size, int flags)
     (void)flags;
     struct sockaddr_in *in = (struct sockaddr_in *)address;
     if (fd != 90 || *size != sizeof *in) ++unsafe;
+    if (fd == fault_fd && accept_error) { errno = accept_error; return -1; }
     in->sin_family = AF_INET;
     in->sin_addr.s_addr = htonl(current->action == 7 || current->action == 12 ? 0x0a000004 : 0x0a000003);
     ++accepts; return 99;
@@ -307,7 +317,13 @@ static ssize_t sendto(int fd, const void *data, size_t length, int flags, const 
 static int poll(struct pollfd *pf, int count, int timeout) {
     if (count != 4 || timeout != 100) ++unsafe;
     for (int i = 0; i < count; ++i) pf[i].revents = 0;
+    if (++poll_calls > 200) { ++unsafe; stopping = 1; return 0; }
+    // A broken socket stays ready without advancing time until it is closed.
+    for (int i = 0; i < count; ++i) if (fault_fd >= 0 && pf[i].fd == fault_fd) {
+        pf[i].revents = fault_flags; return 1;
+    }
     if (event_index == event_count) { stopping = 1; return 0; }
+    if (events[event_index].time > clock_ms + timeout) { clock_ms += timeout; return 0; }
     current = &events[event_index++]; clock_ms = current->time;
     switch (current->action) {
     case 1: case 7: case 12: pf[0].revents = POLLIN; break;
@@ -324,7 +340,16 @@ static int poll(struct pollfd *pf, int count, int timeout) {
     case 20: current_address = 0x0a000007; port_busy = 1; break;
     case 21: port_busy = 0; break;
     case 22: current_address = 0x0a000009; port_busy = 0; break;
+    case 23:
+        fault_fd = pf[current->slot].fd;
+        if (fault_fd < 0) ++unsafe;
+        pf[current->slot].revents = fault_flags = current->flags;
+        accept_error = current->error;
+        break;
+    case 24: current_address = 0x0a000002; break;
+    case 25: for (int i = 0; i < count; ++i) if (pf[i].fd >= 0) ++unsafe; break;
     }
+    for (int i = 0; i < count; ++i) if (pf[i].fd < 0) pf[i].revents = 0;
     return 1;
 }
 static int fake_fprintf(void *stream, const char *format, ...) {
@@ -356,7 +381,8 @@ API void reset(int initial) {
     freebind_set = fail_freebind = port_busy = fail_socket = fail_listen = fail_ready = 0;
     ready_writes = bind_calls = freebind_calls = listen_calls = server_closes = 0;
     current_address = 0x0a000002; current_mask = 0xffffff00;
-    next_udp = 92; udp_replies = fail_discovery = 0; discovery_reply[0] = 0;
+    next_udp = 100; udp_replies = fail_discovery = 0; discovery_reply[0] = 0;
+    fault_fd = -1; poll_calls = udp_closes = 0; ready_time = 0;
 }
 API int parse_network(const char *text) { struct lan_config config; return lan_parse(text, &config); }
 API void add(uint64_t time, int action, const char *text) {
@@ -364,6 +390,12 @@ API void add(uint64_t time, int action, const char *text) {
     snprintf(e->text, sizeof e->text, "%s", text);
 }
 API int run(void) { return serve(); }
+API void add_fault(uint64_t time, int slot, int flags, int error) {
+    add(time, 23, "");
+    struct event *e = &events[event_count - 1];
+    e->slot = slot; e->flags = flags; e->error = error;
+}
+API uint32_t probe_without_listener(uint32_t *mask) { return wlan_address(-1, mask); }
 API const char *answers(void) { return replies; }
 API const char *startup_log(void) { return diagnostics; }
 API const char *discovery_answer(void) { return discovery_reply; }
@@ -400,7 +432,8 @@ API uint64_t value(int which) {
     case 18: return freebind_set; case 19: return ready_writes; case 20: return bind_calls;
     case 21: return freebind_calls; case 22: return listen_calls; case 23: return server_closes;
     case 24: return (unsigned)errno;
-    case 25: return udp_replies; case 26: return (unsigned)next_udp - 92;
+    case 25: return udp_replies; case 26: return (unsigned)next_udp - 100;
+    case 27: return poll_calls; case 28: return udp_closes; case 29: return ready_time;
     } return 0;
 }
 API int migration(void) { int held = -1; return migration_guard(&held) ? held + 2 : 0; }
