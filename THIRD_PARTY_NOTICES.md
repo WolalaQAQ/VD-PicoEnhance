@@ -45,18 +45,8 @@ The header is vendored verbatim and must not be modified.
 ## Valve OpenVR headers (PC build-time dependency)
 
 - Upstream: <https://github.com/ValveSoftware/openvr>, commit `91825305130f446f82054c1ec3d416321ace0072` (v2.12.14).
-- The PC builds fetch or accept the pinned `openvr_driver.h` for ABI declarations; no OpenVR runtime library is redistributed. This covers both the base battery capsule and the optional PicoHand<->Knuckles provider.
-- License: BSD-3-Clause, reproduced in `pc/driver/OPENVR-LICENSE.txt` and included with the battery capsule, and in `OPENVR-LICENSE.txt` beside the PicoHand<->Knuckles provider.
-
-## Zig 0.13.0 runtime libraries (PicoHand<->Knuckles provider)
-
-- Upstream: <https://ziglang.org/> (<https://github.com/ziglang/zig>), release 0.13.0.
-- The optional PicoHand<->Knuckles SteamVR provider, `driver_picomixedvr.dll`, is compiled and linked with the Zig C++ toolchain. The compiler itself is a build-time tool and is not distributed. The DLL does contain code from the libraries Zig links in, including libunwind, and for those this project redistributes their license texts.
-- Licenses:
-  - Zig, MIT.
-  - LLVM libc++, libc++abi and libunwind, Apache License 2.0 with LLVM Exceptions.
-  - mingw-w64 runtime, mostly Zope Public License 2.1, with parts marked as public domain, BSD or LGPL as set out in its `COPYING`.
-- The verbatim license files from the Zig 0.13.0 package (`LICENSE`, `lib/libcxx/LICENSE.TXT`, `lib/libcxxabi/LICENSE.TXT`, `lib/libunwind/LICENSE.TXT` and `lib/libc/mingw/COPYING`) are collected in `ZIG-RUNTIME-NOTICES.txt`. In the release bundle it sits at `knuckles/pc/driver_picomixedvr/ZIG-RUNTIME-NOTICES.txt`, and the installer places it with the driver on the PC.
+- The battery capsule build uses the pinned `openvr_driver.h`; no OpenVR runtime library is redistributed.
+- License: BSD-3-Clause, reproduced in `pc/driver/OPENVR-LICENSE.txt` and included with the battery capsule.
 
 ## PICO hand mesh (`assets/mesh/hand_mesh_fb.bin`)
 

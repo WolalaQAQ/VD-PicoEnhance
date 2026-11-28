@@ -208,7 +208,7 @@ set -- boot
                          (0, b'VDC2 0\n', ['chmod', 'lock', 'chmod', 'sync']))
 
     def test_base_gesture_mirror_waits_for_boot(self):
-        # Base recovery can begin before boot; standalone also waits for its completion.
+        # Legacy recovery precedes the boot-gated gesture mirror.
         source = (ROOT / 'zygisk/service.sh').read_text(encoding='utf-8')
         self.assertLess(source.index('mixedvr.sh" disable'), source.index('sys.boot_completed'))
         with tempfile.TemporaryDirectory(prefix='vd-service-boot-', dir=Path(tempfile.gettempdir()) / 'opencode') as tmp:
@@ -257,11 +257,6 @@ class BootIntegrationTests(unittest.TestCase):
         self.assertNotIn('dlopen(', post)
         self.assertLess(post.index('pthread_create('), post.index('stage_payload(dir, vm)'))
         self.assertIn('if (rc == 0) return;', post)
-
-    def test_knuckles_dispatch_still_waits_before_enable_and_start(self):
-        source = (ROOT / 'knuckles/headset/module/service.sh').read_text()
-        self.assertLess(source.index('getprop sys.boot_completed'), source.index('standalone.sh" enable'))
-        self.assertLess(source.index('getprop sys.boot_completed'), source.index('standalone.sh" start'))
 
 
 if __name__ == '__main__':

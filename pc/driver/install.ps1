@@ -56,4 +56,4 @@ $record = [ordered]@{ format='vd-picoenhance-driver-v1'; original_sha256=$origin
 Write-Atomic $receiptPath ($utf8.GetBytes(($record | ConvertTo-Json)))
 Write-Atomic $DriverPath $patched
 if ([VdPicoEnhance.NativePatch]::Hash([IO.File]::ReadAllBytes($DriverPath)) -ne $patchedHash) { throw 'Installed driver verification failed. Restore with -Action Uninstall.' }
-Write-Host 'Installed PICO controller battery patch. Knuckles switching is a separate optional module.'
+Write-Host 'Installed PICO controller battery patch.'

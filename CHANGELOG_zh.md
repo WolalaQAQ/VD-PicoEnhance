@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md) | 简体中文
 
+## [Unreleased]
+
+Valve Index 指虎与 PICO 光学手追之间的热切换现由 [PicoIndexBridge](https://github.com/WolalaQAQ/PicoIndexBridge) 维护。
+
 ## 1.2.2 — 2026-11-21
 
 ### 修复

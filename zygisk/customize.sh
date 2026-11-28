@@ -15,10 +15,8 @@ ui_print "- System gesture suppression is controlled only by VD's Input-tab swit
 ui_print "- Hand mesh is bundled and installed on first launch if missing."
 ui_print "- SteamVR hand passthrough follows VD's own VR hand-passthrough setting."
 ui_print "- PICO battery forwarding is enabled; install the PC battery patch with the unified installer."
-ui_print "- PicoHand<->Knuckles is a separate optional module, not part of the base input path."
 
-# Stop the old executable before Magisk replaces its module files. Its durable
-# pairing/enable state is retained; the new service starts it after reboot.
+# Restore legacy tracking state before Magisk replaces the old executable.
 OLD_MODULE=/data/adb/modules/vdhs_zygisk
 if [ -f "$OLD_MODULE/mixedvr.sh" ] && [ -d /data/adb/vdhs_mixedvr ]; then
     sh "$OLD_MODULE/mixedvr.sh" disable || abort "! Old tracking owner restore failed; recovery files retained."

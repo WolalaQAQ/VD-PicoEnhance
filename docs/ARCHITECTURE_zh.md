@@ -18,7 +18,6 @@ flowchart LR
         MOD["VdHsMod.dll<br/>netstandard2.0 · 纯反射"]
         SH["com.picoxr.xrshell<br/>libvdhs_shell.so（手势规则 hook）"]
         CS["system_server（OS 5.13.7）<br/>coldstart DEX（handtracking=1）"]
-        KD["pico_mixedvr_standalone（可选）<br/>mixedvrd + TrackingControl Binder"]
 
         Z -->|"暂存 payload"| LIB
         LIB --> MOD
@@ -29,11 +28,9 @@ flowchart LR
 
     subgraph PC["Windows x64 PC"]
         VDP["driver_VirtualDesktop.dll<br/>+ 本机 x64 电量载荷"]
-        KPC["driver_picomixedvr.dll<br/>可选 SteamVR 驱动"]
     end
 
     LIB -->|"VD 串流 + 手柄电量"| VDP
-    KD <-->|"局域网 UDP/TCP 29744<br/>PKD1 / PKA1"| KPC
 ```
 
 ### 1.1 Zygisk 注入器（`zygisk/jni/module.cpp`）
@@ -122,33 +119,12 @@ Virtual Desktop 的世界空间界面指针与头部相对的注视点串流 / �
 - 分流不依赖线程 ID 或 OpenXR 空间句柄，因为眼动转发也可能在渲染线程上调用 `GetEyeState`。
 - 滤波历史和诊断状态均保存在线程局部存储中，串流查询不会推进指针滤波状态；即便开启 `gaze_log=1`，串流路径也会跳过额外的头部 / 空间查询。
 
-## 4. 手柄电量与 PicoHand<->Knuckles
-
-### 4.1 手柄电量链路
+## 4. 手柄电量
 
 1. **头显侧（`vdhs_battery.c` + `vdhs_hand.c`）**：在 VD 现有手柄 action set 中追加左右手浮点电量输入 action；若 runtime 拒绝绑定，VD 原有按键绑定不受影响。读数缓存 1 秒。在平衡的 GC-unsafe 区域内，原生 Mono 助手通过元数据解析 `Game._frameData.DeviceState` 电量字段偏移，仅写入两个有符号字节，不缓存可移动托管对象指针，也不替换正在并发更新的姿态帧。读数不可用时保持“不可用”而非上报 `0%`。
 2. **PC 端独立载荷（`pc/driver/`）**：`pc/driver/build.ps1` 编译仅含本项目代码的独立 x64 PE 载荷（`vd-picoenhance.pe`）。安装时 `NativePatch.cs` 校验用户本机官方 `driver_VirtualDesktop.dll` 的 SHA-256（同时支持 1.34.22.0 与 1.34.25.0），在本地追加 RX 代码节与 RW 状态节、合并 unwind / 重定位表，并仅挂接 `RunFrame` 槽位，在 VD 现有物理手柄容器上发布 SteamVR 电量属性。不分发任何 Virtual Desktop DLL，同目录保留精确原件备份和安装记录。
 
-### 4.2 PicoHand<->Knuckles（`knuckles/`）
-
-PicoHand<->Knuckles 是独立的可选模块，不向 Virtual Desktop 注入 hook，日常运行也不需要 ADB。
-
-```mermaid
-flowchart LR
-    SV["SteamVR 运行时"] --> DRV["driver_picomixedvr.dll<br/>(knuckles/pc + knuckles/capture)"]
-    DRV -- "UDP 29744 PKD1 (已保存 IP + 239.255.255.250)" --> D["mixedvrd<br/>(knuckles/headset root daemon)"]
-    D -- "UDP 29744 PKA1" --> DRV
-    DRV <-- "TCP 29744 会话 + 500 ms 心跳" --> D
-    D --> TC["TrackingControl.java<br/>(pvrtracking Binder)"]
-```
-
-- **PC 驱动（`knuckles/pc/`、`knuckles/capture/`）**：普通 SteamVR 驱动（`driver_picomixedvr.dll`），不创建虚拟设备。通过公开的 `DriverInput003` / `004` / `005` 布尔输入 Create / Update 接口（对共享虚表去重）采集真实 Lighthouse Index 指虎的触摸板触碰状态与同一设备的姿态。
-- **切换策略**：
-  - **拿起**：触摸板触碰与有效运动必须来自**同一只** Index 指虎。
-  - **放下**：所有在线 Index 指虎均已观测到明确松开状态，且保持静止 `1000 ms`。
-  - **故障保护**：触摸状态未知或丢失定位的指虎绝不被视作松开；全部指虎消失、手动停止或退出 SteamVR 时恢复原本的系统手追状态并回到待机。无 Index 指虎在线时，驱动只查询状态，不改写任何系统偏好。
-- **头显 Daemon（`knuckles/headset/`）**：作为独立 Magisk 模块（`pico_mixedvr_standalone`）安装，仅允许在已验证的 PICO OS 5.13.7 指纹上运行。修改 `pvrtracking`（通过 `TrackingControl.java`）前先把原配置写入恢复日志；在显式恢复、连接断开、IP 变更或 `3000 ms` 控制租约到期（由约 `500 ms` 心跳续租）时自动还原原配置。
-- **发现与重连**：PC 向已保存 IP 以及所有活动私网以太网 / Wi-Fi 网卡的组播地址 `239.255.255.250:29744` 发送 102 字节 `PKD1` UDP 报文（携带 64 字节明文配对密钥与 32 位十六进制随机 nonce）。匹配的 `PKA1` 应答回显密钥和 nonce，用于确定头显当前 IP，并在 daemon 空闲时为同子网新 PC 地址开放 5 秒 TCP 接入窗口。Daemon 显式绑定 `wlan0` 与组播地址（从不绑定 `0.0.0.0`），每秒检查一次 `wlan0`，IP 变更前先恢复手追状态再在新地址监听。短暂网络故障在等待约 2 秒后自动重试；显式停用、后端报错、协议错误和未完成的恢复不会自动重连。
+Valve Index 指虎与 PICO 光学手追之间的热切换现由 [PicoIndexBridge](https://github.com/WolalaQAQ/PicoIndexBridge) 维护。
 
 ## 5. 托管 Mod（`mod/src/VdHsMod/`）
 

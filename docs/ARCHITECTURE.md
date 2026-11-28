@@ -18,7 +18,6 @@ flowchart LR
         MOD["VdHsMod.dll<br/>netstandard2.0 · reflection-only"]
         SH["com.picoxr.xrshell<br/>libvdhs_shell.so (gesture hook)"]
         CS["system_server (OS 5.13.7)<br/>coldstart DEX (handtracking=1)"]
-        KD["pico_mixedvr_standalone (optional)<br/>mixedvrd + TrackingControl Binder"]
 
         Z -->|"stage payload"| LIB
         LIB --> MOD
@@ -29,11 +28,9 @@ flowchart LR
 
     subgraph PC["Windows x64 PC"]
         VDP["driver_VirtualDesktop.dll<br/>+ local x64 battery capsule"]
-        KPC["driver_picomixedvr.dll<br/>optional SteamVR driver"]
     end
 
     LIB -->|"VD stream + battery"| VDP
-    KD <-->|"LAN UDP/TCP 29744<br/>PKD1 / PKA1"| KPC
 ```
 
 ### 1.1 Zygisk Injector (`zygisk/jni/module.cpp`)
@@ -122,33 +119,12 @@ Key implementation invariants:
 - Routing never relies on thread ID or OpenXR space handles, because tracking forwarding can call `GetEyeState` on the render thread.
 - Filter history and diagnostic state are thread-local so streaming queries cannot advance pointer filter state, and streaming skips extra head/space queries even when `gaze_log=1`.
 
-## 4. Controller Battery & PicoHand<->Knuckles
-
-### 4.1 Controller Battery Path
+## 4. Controller Battery
 
 1. **Headset (`vdhs_battery.c` + `vdhs_hand.c`)**: Adds left/right float battery input actions to VD's controller action set. If the runtime rejects the binding, VD's stock bindings stay intact. Readings are cached for 1 second. Inside a balanced GC-unsafe region, a native Mono helper resolves `Game._frameData.DeviceState` battery offsets from metadata and writes only those two signed bytes—never caching movable object pointers or replacing pose frames. Unavailable readings remain unavailable rather than reporting `0%`.
 2. **PC Capsule (`pc/driver/`)**: `pc/driver/build.ps1` compiles a freestanding x64 PE capsule (`vd-picoenhance.pe`) containing only project code. At install time, `NativePatch.cs` verifies the SHA-256 hash of the user's official `driver_VirtualDesktop.dll` (supporting both 1.34.22.0 and 1.34.25.0), appends RX code and RW state sections, merges unwind/relocation tables locally, and hooks a single provider slot (`RunFrame`) to publish SteamVR battery properties on VD's existing controller containers. No Virtual Desktop DLL is distributed; an exact backup and receipt remain beside the patched DLL.
 
-### 4.2 PicoHand<->Knuckles (`knuckles/`)
-
-PicoHand<->Knuckles is an optional, standalone system that has no hooks inside Virtual Desktop and requires no ADB during runtime.
-
-```mermaid
-flowchart LR
-    SV["SteamVR Runtime"] --> DRV["driver_picomixedvr.dll<br/>(knuckles/pc + knuckles/capture)"]
-    DRV -- "UDP 29744 PKD1 (saved IP + 239.255.255.250)" --> D["mixedvrd<br/>(knuckles/headset root daemon)"]
-    D -- "UDP 29744 PKA1" --> DRV
-    DRV <-- "TCP 29744 session + 500 ms heartbeat" --> D
-    D --> TC["TrackingControl.java<br/>(pvrtracking Binder)"]
-```
-
-- **PC Driver (`knuckles/pc/`, `knuckles/capture/`)**: A regular SteamVR driver (`driver_picomixedvr.dll`) with no virtual device. Captures real Lighthouse Index controller trackpad touch via public `DriverInput003`/`004`/`005` Boolean Create/Update interfaces (deduplicating shared tables) alongside device pose.
-- **Switching Policy**:
-  - *Pickup*: Trackpad touch and valid motion must originate from the **same** Index controller.
-  - *Putdown*: Every online Index controller must be explicitly released (touch state observed at least once) and stationary for `1000 ms`.
-  - *Fail-safe*: Controllers with unknown touch state or lost tracking never count as released; losing all controllers, stopping, or exiting SteamVR restores the original hand-tracking state and returns to standby. With no Index controllers present, the driver polls status only and writes no system preference.
-- **Headset Daemon (`knuckles/headset/`)**: Installed as a separate Magisk module (`pico_mixedvr_standalone`), restricted to the verified PICO OS 5.13.7 fingerprint. Persists the original tracking baseline in a recovery journal before modifying `pvrtracking` via `TrackingControl.java`, and automatically restores the baseline on explicit restore, disconnect, address change, or expiry of the `3000 ms` control lease (maintained by a ~`500 ms` heartbeat).
-- **Discovery & Reconnection**: The PC sends a 102-byte `PKD1` UDP frame containing the 64-byte plaintext pairing key and a fresh 32-hex nonce to the saved IP and `239.255.255.250:29744` on active private Ethernet/Wi-Fi adapters. A matching `PKA1` reply echoing key and nonce establishes the current headset IP and grants a 5-second TCP accept window for a same-subnet PC when idle. The daemon binds explicitly to `wlan0` and the multicast group (never `0.0.0.0`), monitors `wlan0` every second, and restores hand tracking before rebinding on IP changes. Transient network failures retry after a ~2-second backoff; explicit stop/disable states, helper errors, protocol errors, and unfinished restores do not auto-retry.
+Hot-switching between Valve Index controllers (Knuckles) and PICO optical hand tracking is now maintained in [PicoIndexBridge](https://github.com/WolalaQAQ/PicoIndexBridge).
 
 ## 5. Managed Mod (`mod/src/VdHsMod/`)
 

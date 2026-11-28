@@ -2,14 +2,12 @@
 param(
     [string]$OutputPath = 'artifacts/release',
     [string]$ModuleZip,
-    [string]$PcPackagePath,
-    [string]$KnucklesPackagePath
+    [string]$PcPackagePath
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $ModuleZip) { $ModuleZip = Join-Path $root 'zygisk/dist/vdhs_zygisk.zip' }
 if (-not $PcPackagePath) { $PcPackagePath = Join-Path $root 'pc/driver/build' }
-if (-not $KnucklesPackagePath) { $KnucklesPackagePath = Join-Path $root 'knuckles/dist' }
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
 if ((Test-Path -LiteralPath $output) -and @(Get-ChildItem -LiteralPath $output -Force).Count) { throw 'Release output directory must be empty.' }
 New-Item -ItemType Directory -Force -Path $output | Out-Null
@@ -29,17 +27,14 @@ $files = @{
     'config/hand_gesture.example.txt'='config/hand_gesture.example.txt'
     'assets/mesh/README.md'='assets/mesh/README.md'
     'docs/ARCHITECTURE.md'='docs/ARCHITECTURE.md'
+    'docs/ARCHITECTURE_zh.md'='docs/ARCHITECTURE_zh.md'
     'docs/PC-SETUP.md'='docs/PC-SETUP.md'
     'docs/PC-SETUP_zh.md'='docs/PC-SETUP_zh.md'
 }
 foreach ($name in @('vd-picoenhance.pe','capsule.json','NativePatch.cs','install.ps1','OPENVR-LICENSE.txt')) { $files['pc/'+$name] = 'pc/driver/build/'+$name }
-foreach ($name in @('manage.ps1','manager-core.ps1','PicoHand-Knuckles.zip','pc/control.ps1','pc/driver_picomixedvr/driver.vrdrivermanifest','pc/driver_picomixedvr/OPENVR-LICENSE.txt','pc/driver_picomixedvr/ZIG-RUNTIME-NOTICES.txt','pc/driver_picomixedvr/bin/win64/driver_picomixedvr.dll')) {
-    $files['knuckles/'+$name] = 'knuckles/dist/'+$name
-}
 foreach ($entry in $files.GetEnumerator()) {
     $source = if ($entry.Key -eq 'vdhs_zygisk.zip') { $ModuleZip }
               elseif ($entry.Key.StartsWith('pc/')) { Join-Path $PcPackagePath $entry.Key.Substring(3) }
-              elseif ($entry.Key.StartsWith('knuckles/')) { Join-Path $KnucklesPackagePath $entry.Key.Substring(9) }
               else { Join-Path $root $entry.Value }
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing release input: $($entry.Value)" }
     $target = Join-Path $output $entry.Key
@@ -60,7 +55,7 @@ $checksums = (($paths | ForEach-Object { "$((Get-FileHash -LiteralPath (Join-Pat
 [IO.File]::WriteAllText((Join-Path $output 'SHA256SUMS.txt'),$checksums,$utf8)
 $bundle='VD-PicoEnhance-v'+$version+'.zip'
 & (Join-Path $PSScriptRoot 'pack-module.ps1') -StagePath $output -ZipPath (Join-Path $output $bundle) `
-    -RequiredEntries @('vdhs_zygisk.zip','install-vd-picoenhance.ps1','pc/capsule.json','knuckles/PicoHand-Knuckles.zip','SHA256SUMS.txt')
+    -RequiredEntries @('vdhs_zygisk.zip','install-vd-picoenhance.ps1','hand_mesh_fb.bin','pc/capsule.json','SHA256SUMS.txt')
 $hash=(Get-FileHash -LiteralPath (Join-Path $output $bundle) -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::AppendAllText((Join-Path $output 'SHA256SUMS.txt'),"$hash  $bundle`n",$utf8)
 Write-Host "Release bundle: $(Join-Path $output $bundle)"

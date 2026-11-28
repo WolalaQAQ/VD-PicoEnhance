@@ -10,7 +10,6 @@ function Rejects([scriptblock]$Operation,[string]$Pattern) {
 $work=Join-Path ([IO.Path]::GetTempPath()) ('opencode/vd-unified-'+[Guid]::NewGuid().ToString('N'))
 $bundle=Join-Path $work 'bundle with spaces'
 New-Item -ItemType Directory -Path (Join-Path $bundle 'pc') | Out-Null
-New-Item -ItemType Directory -Path (Join-Path $bundle 'knuckles/pc/driver_picomixedvr/bin/win64') -Force | Out-Null
 $installer=Join-Path $bundle 'install-vd-picoenhance.ps1'
 Copy-Item -LiteralPath $InstallerPath -Destination $installer
 $saved=$env:VD_UNIFIED_FIXTURE
@@ -49,38 +48,35 @@ if ($Action -eq 'Status') { [pscustomobject]@{official= -not (Test-Path (Join-Pa
 if (Test-Path (Join-Path $env:VD_UNIFIED_FIXTURE 'fail-pc')) { throw 'PC fixture install failed' }
 '@
 [IO.File]::WriteAllText((Join-Path $bundle 'pc/install.ps1'),$pcSource,$utf8)
-$managerSource=@'
-param([string]$Action,[string]$Adb,[string]$Serial,[string]$HeadsetAddress,[string]$PcAddress)
-[IO.File]::AppendAllText((Join-Path $env:VD_UNIFIED_FIXTURE 'calls.txt'),"manager $Action`n")
-if ($Action -eq 'Install' -and (Test-Path (Join-Path $env:VD_UNIFIED_FIXTURE 'fail-configure'))) { throw 'Configure fixture failed' }
-if ($Action -eq 'Install') {
-    $path=Join-Path $env:LOCALAPPDATA 'PicoMixedVR'
-    [IO.Directory]::CreateDirectory($path) | Out-Null
-    [IO.File]::WriteAllText((Join-Path $path 'installation.json'),'{"installed":true}')
-}
-'@
-[IO.File]::WriteAllText((Join-Path $bundle 'knuckles/manage.ps1'),$managerSource,$utf8)
-foreach ($name in @('vdhs_zygisk.zip','hand_mesh_fb.bin','pc/vd-picoenhance.pe','pc/capsule.json','driver.dll','knuckles/PicoHand-Knuckles.zip','knuckles/pc/driver_picomixedvr/bin/win64/driver_picomixedvr.dll')) {
+foreach ($name in @('vdhs_zygisk.zip','hand_mesh_fb.bin','pc/vd-picoenhance.pe','pc/capsule.json','driver.dll')) {
     [IO.File]::WriteAllText((Join-Path $bundle $name),'owned fixture')
 }
 $driver=Join-Path $bundle 'driver.dll'
 try {
+    $actions = (Get-Command $installer).Parameters['Action'].Attributes |
+        Where-Object { $_ -is [Management.Automation.ValidateSetAttribute] }
+    Assert (($actions.ValidValues -join ',') -ceq 'Install,Status,Uninstall') 'Unexpected installer actions.'
     & $installer -Adb $adb -DriverPath $driver
     $calls=Calls
-    Assert ($calls.IndexOf('pc Install') -lt $calls.IndexOf('magisk --install-module')) 'PC install did not precede module changes.'
-    Assert ($calls -notmatch 'manager ') 'Base installation enabled the optional module.'
-    Assert ($calls -notmatch 'manager (Pair|Start)') 'Installer required the old runtime start flow.'
+    Assert ($calls.Contains('pc Install') -and $calls.IndexOf('pc Install') -lt $calls.IndexOf('magisk --install-module')) 'PC install did not precede module changes.'
+    Assert ($calls -match 'push .*vdhs_zygisk.zip' -and $calls -match 'push .*hand_mesh_fb.bin') 'Module or mesh was not pushed.'
+    Assert ($calls -match 'echo 2 > \$d/payload/mode.txt' -and $calls -match '\[ 0 -eq 1 \]') 'Default mode or mesh preservation changed.'
     Assert ([regex]::Matches($calls,'adb -s FIXTURE-HEADSET reboot').Count -eq 1) 'Expected one final reboot.'
     Write-Host 'PASS: base installs battery/module/mesh without optional input control.'
     Clear-Calls
-    & $installer -Adb $adb -DriverPath $driver -WithKnuckles
-    $calls=Calls
-    Assert ($calls.IndexOf('manager Install') -gt $calls.IndexOf('magisk --install-module')) 'Optional pairing did not follow pending module install.'
-    Assert ($calls.IndexOf('manager Install') -lt $calls.IndexOf('adb -s FIXTURE-HEADSET reboot')) 'Reboot preceded optional pairing.'
+    $status = & $installer -Action Status -DriverPath $driver 6>&1
+    Assert ((Calls).Trim() -eq 'pc Status' -and "$status" -notmatch 'PicoIndexBridge') 'Fresh status was not PC-only.'
+
+    $legacy = New-Item -ItemType Directory -Path (Join-Path $env:LOCALAPPDATA 'PicoMixedVR') -Force
+    $receipt = Join-Path $legacy.FullName 'installation.json'
+    [IO.File]::WriteAllText($receipt,'incomplete legacy receipt')
     Clear-Calls
-    & $installer -Adb $adb -DriverPath $driver -NoReboot
-    Assert ((Calls) -match 'manager Install') 'Upgrade dropped the installed optional module.'
-    Assert ((Calls) -notmatch 'reboot') '-NoReboot was ignored.'
+    $status = & $installer -Action Status -DriverPath $driver 6>&1
+    Assert ((Calls).Trim() -eq 'pc Status' -and "$status" -match 'PicoIndexBridge') 'Status missed the legacy migration note.'
+
+    Clear-Calls
+    & $installer -Adb $adb -DriverPath $driver -MeshPath (Join-Path $bundle 'hand_mesh_fb.bin') -NoReboot
+    Assert ((Calls) -match '\[ 1 -eq 1 \]' -and (Calls) -notmatch 'reboot') 'Explicit mesh replacement or -NoReboot failed.'
 
     Clear-Calls
     $fixture.Running=$true
@@ -97,34 +93,20 @@ try {
     Rejects { & $installer -Adb $adb -DriverPath $driver } 'PC .*failed'
     Assert ((Calls) -notmatch 'magisk --install-module|adb -s FIXTURE-HEADSET push|reboot') 'Failed PC install changed the headset.'
     Remove-Item -LiteralPath (Join-Path $work 'fail-pc')
-    Clear-Calls
-    [IO.File]::WriteAllText((Join-Path $work 'fail-configure'),'')
-    Rejects { & $installer -Adb $adb -DriverPath $driver -WithKnuckles } 'Configure fixture failed'
-    Assert ((Calls) -notmatch 'adb -s FIXTURE-HEADSET reboot') 'Failed configuration still rebooted.'
-    Remove-Item -LiteralPath (Join-Path $work 'fail-configure')
-    Write-Host 'PASS: running/unsupported PC rejected before changes; install/configuration failures stop the flow.'
+    Write-Host 'PASS: PC preflight and install failures stop the flow.'
 
     Clear-Calls
     & $installer -Adb $adb -Mode 1 -NoReboot
-    Assert ((Calls) -notmatch 'pc |manager |reboot') 'Injection-only mode configured PC switching.'
-    Rejects { & $installer -Adb $adb -WithKnuckles -HeadsetOnly } 'requires a full'
-    Rejects { & $installer -Adb $adb -WithKnuckles -Mode 1 } 'requires a full'
+    Assert ((Calls) -match 'echo 1 > \$d/payload/mode.txt' -and (Calls) -notmatch 'pc |reboot') 'Injection-only mode changed PC or rebooted.'
     Clear-Calls
-    & $installer -Action Disable -Adb $adb
-    & $installer -Action Enable -Adb $adb
-    & $installer -Action Configure -Adb $adb -Serial FIXTURE-NEW
-    & $installer -Action Status -DriverPath $driver
-    Assert ((Calls) -match 'manager Disable' -and (Calls) -match 'manager Enable' -and (Calls) -match 'manager Status') 'Unified management actions were not routed.'
-    Assert ((Calls) -notmatch 'manager Start') 'Normal Enable entered legacy ADB forwarding.'
-    Assert ((Calls) -match 'manager Configure' -and (Calls) -notmatch 'pc Install|magisk|reboot') 'Connection-only configuration reran installation.'
+    & $installer -Adb $adb -HeadsetOnly -NoReboot
+    Assert ((Calls) -match 'magisk --install-module' -and (Calls) -notmatch 'pc |reboot') 'Headset-only installation touched the PC or rebooted.'
     Clear-Calls
-    & $installer -Action Uninstall -Adb $adb -DriverPath $driver
+    $result = & $installer -Action Uninstall -Adb $adb -DriverPath $driver 6>&1
     $calls=Calls
-    Assert ($calls.IndexOf('manager Uninstall') -lt $calls.IndexOf('pc Uninstall')) 'Uninstall did not restore switching first.'
+    Assert ($calls -match 'pc Uninstall' -and $calls.IndexOf('pc Uninstall') -lt $calls.IndexOf('/vdhs_zygisk/remove')) 'PC restore did not precede headset removal.'
     Assert ($calls -match '/vdhs_zygisk/remove' -and $calls -match 'adb -s FIXTURE-HEADSET reboot') 'Headset uninstall/reboot was not requested.'
-    Clear-Calls
-    & $installer -Action UninstallKnuckles -Adb $adb
-    Assert ((Calls) -match 'manager Uninstall' -and (Calls) -notmatch 'pc |magisk|reboot|vdhs_zygisk/remove') 'Optional-only removal changed the base installation.'
+    Assert ("$result" -match 'PicoIndexBridge' -and [IO.File]::ReadAllText($receipt) -ceq 'incomplete legacy receipt') 'Uninstall failed to report or preserve the legacy installation.'
     Write-Host "All unified installer fixture checks passed on PowerShell $($PSVersionTable.PSVersion)."
 } finally {
     $env:VD_UNIFIED_FIXTURE=$saved

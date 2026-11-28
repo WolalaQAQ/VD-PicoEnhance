@@ -13,12 +13,11 @@
     never downloads files; missing files cause an error before any device changes.
 
     Installs the local PC patch, headset module and mesh before reboot.
-    The base PC patch supplies battery properties only. -WithKnuckles also
-    installs the independent optional provider and LAN daemon. Saved choices remain.
+    The PC patch supplies PICO controller battery properties to SteamVR.
 
 .PARAMETER Action
-    Install (default), Configure connection, Enable or Disable switching, Status,
-    or Uninstall. ADB is used for installation and persistent headset management.
+    Install (default), Status (local PC battery patch), or Uninstall.
+    Install and Uninstall require an ADB connection to the headset.
 
 .PARAMETER DriverPath
     Complete path to the VD Streamer driver when not in the standard location.
@@ -54,7 +53,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('Install','Configure','Enable','Disable','Status','Uninstall','UninstallKnuckles')][string]$Action = 'Install',
+    [ValidateSet('Install','Status','Uninstall')][string]$Action = 'Install',
     [string]$ZipPath,
     [string]$MeshPath,
     [string]$Adb,
@@ -62,10 +61,7 @@ param(
     [string]$DriverPath = (Join-Path $env:ProgramFiles 'Virtual Desktop Streamer/OpenVRDriver/bin/win64/driver_VirtualDesktop.dll'),
     [ValidateSet(1, 2)][int]$Mode = 2,
     [switch]$NoReboot,
-    [switch]$HeadsetOnly,
-    [switch]$WithKnuckles,
-    [string]$HeadsetAddress,
-    [string]$PcAddress
+    [switch]$HeadsetOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -76,12 +72,7 @@ $AppDir = "/data/data/$AppId"
 $ReplaceMesh = if ($PSBoundParameters.ContainsKey('MeshPath')) { 1 } else { 0 }
 $pcPackage = Join-Path $PSScriptRoot 'pc'
 $pcInstaller = Join-Path $pcPackage 'install.ps1'
-$pcManager = Join-Path $PSScriptRoot 'knuckles/manage.ps1'
 $installPC = -not $HeadsetOnly -and $Mode -eq 2
-$optionalReceipt = Join-Path $env:LOCALAPPDATA 'PicoMixedVR/installation.json'
-$hasKnuckles = (Test-Path -LiteralPath $optionalReceipt) -and (Get-Content -LiteralPath $optionalReceipt -Raw | ConvertFrom-Json).installed
-$installKnuckles = $installPC -and ($WithKnuckles -or $hasKnuckles)
-if ($WithKnuckles -and -not $installPC) { throw '-WithKnuckles requires a full PC and headset installation.' }
 
 function Write-Step { param([string]$Message) Write-Host "==> $Message" -ForegroundColor Cyan }
 function Write-Ok { param([string]$Message) Write-Host "    $Message" -ForegroundColor Green }
@@ -109,21 +100,12 @@ function Invoke-PC([string]$Operation) {
     }
 }
 
+if ($Action -in 'Status','Uninstall' -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'PicoMixedVR/installation.json') -PathType Leaf)) {
+    Write-Host 'PicoHand<->Knuckles moved to PicoIndexBridge: https://github.com/WolalaQAQ/PicoIndexBridge'
+}
 if ($Action -eq 'Status') {
-    & $pcManager -Action Status
-    if (Test-Path -LiteralPath $DriverPath) { & $pcInstaller -Action Status -DriverPath $DriverPath }
-    return
-}
-if ($Action -eq 'Disable' -or $Action -eq 'Enable') {
-    & $pcManager -Action $Action -Adb $Adb -Serial $Serial
-    return
-}
-if ($Action -eq 'Configure') {
-    & $pcManager -Action Configure -Adb $Adb -Serial $Serial -HeadsetAddress $HeadsetAddress -PcAddress $PcAddress
-    return
-}
-if ($Action -eq 'UninstallKnuckles') {
-    & $pcManager -Action Uninstall -Adb $Adb -Serial $Serial
+    if (Test-Path -LiteralPath $DriverPath -PathType Leaf) { & $pcInstaller -Action Status -DriverPath $DriverPath }
+    else { Write-Host "VD Streamer driver not found at $DriverPath. Use -DriverPath for a different location." }
     return
 }
 if ($installPC) {
@@ -133,11 +115,6 @@ if ($installPC) {
     if (Get-Process -Name vrserver -ErrorAction SilentlyContinue) { throw 'Exit SteamVR before installing or uninstalling. No files were changed.' }
     $status = & $pcInstaller -Action Status -DriverPath $DriverPath
     if (-not $status.official -and -not $status.owned_patch) { throw 'Unsupported VD Streamer driver. No files were changed.' }
-}
-if ($installKnuckles -and $Action -eq 'Install') {
-    foreach ($file in @($pcManager,(Join-Path $PSScriptRoot 'knuckles/PicoHand-Knuckles.zip'),(Join-Path $PSScriptRoot 'knuckles/pc/driver_picomixedvr/bin/win64/driver_picomixedvr.dll'))) {
-        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Optional Knuckles package missing. No files were changed.' }
-    }
 }
 
 # --- locate the local module and mesh ---------------------------------------
@@ -200,11 +177,13 @@ if ($id -notmatch 'uid=0') {
 Write-Ok 'root ok'
 
 if ($Action -eq 'Uninstall') {
-    if ($hasKnuckles -and -not $HeadsetOnly) { & $pcManager -Action Uninstall -Adb $Adb -Serial $Serial }
-    if ($installPC) { Invoke-PC 'Uninstall' }
+    if ($installPC) {
+        Invoke-PC 'Uninstall'
+        Write-Ok 'Original PC driver restored; backup retained.'
+    }
     Invoke-Adb -Arguments @('-s', $Serial, 'shell', "su -c 'touch /data/adb/modules/vdhs_zygisk/remove'") | Out-Null
     if (-not $NoReboot) { Invoke-Adb -Arguments @('-s', $Serial, 'reboot') | Out-Null }
-    Write-Ok 'PC original restored and headset module marked for removal on reboot. Pairing and original backup retained.'
+    Write-Ok 'Headset module marked for removal on reboot.'
     return
 }
 if ($installPC) {
@@ -242,11 +221,6 @@ $remote = 'set -e; d=' + $AppDir + '; owner=$(stat -c %u:%g $d); mkdir -p $d/vdh
           'restorecon -RFD $d/vdhs; ls -l $d/vdhs/hand_mesh_fb.bin'
 Invoke-Adb -Arguments @('-s', $Serial, 'shell', "su -c '$remote'")
 
-if ($installKnuckles) {
-    Write-Step 'Installing optional PicoHand<->Knuckles and its private LAN pairing'
-    & $pcManager -Action Install -Adb $Adb -Serial $Serial -HeadsetAddress $HeadsetAddress -PcAddress $PcAddress
-}
-
 # --- reboot -----------------------------------------------------------------
 if ($NoReboot) {
     Write-Step 'Skipping the reboot (-NoReboot). The module applies on the next boot.'
@@ -261,12 +235,6 @@ Write-Host 'Done.' -ForegroundColor Green
 Write-Host 'After boot: on supported PICO firmware, the module declares VD hand-mode startup support.' -ForegroundColor Gray
 if ($installPC) {
     Write-Host 'PICO controller battery support is installed.' -ForegroundColor Gray
-    if ($installKnuckles) {
-        Write-Host 'PicoHand<->Knuckles is selected; SteamVR loads its independent provider automatically.' -ForegroundColor Gray
-        Write-Host 'Daily switching uses the paired LAN connection, not ADB or VD frames. Existing Stop/Disable choices are retained.' -ForegroundColor Gray
-    } else {
-        Write-Host 'PicoHand<->Knuckles was not selected; no optional provider or LAN daemon was installed.' -ForegroundColor Gray
-    }
 } else {
-    Write-Host 'Headset-only installation complete; PC files and pairing were not changed.' -ForegroundColor Gray
+    Write-Host 'Headset-only installation complete.' -ForegroundColor Gray
 }

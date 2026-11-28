@@ -43,15 +43,6 @@ VD-PicoEnhance 是一个 Magisk/Zygisk 模块，在运行时为官方原版 `Vir
 - **手势模式直接启动 VD**：在 PICO OS 5.13.7 上，向系统内存中的包元数据声明 VD 支持手追，让你在系统手势模式下可以直接打开 VD。
 - **系统手势屏蔽** *(实验性，默认关闭)*：在 VD 的 **输入 → 屏蔽系统手势** 提供运行时开关，阻止 VD 聚焦时误触 PICO 的重定位或 Dock 手势。
 
-### 可选模块：PicoHand<->Knuckles 自动切换
-
-如果你在 SteamVR 中同时使用 **Valve Index 指虎（Knuckles）** 和 PICO 光学手追，可以启用可选模块 **PicoHand<->Knuckles** 自动在两者之间切换：
-
-- **拿起指虎**（移动指虎的同时触碰触摸板）→ 关闭 PICO 系统手追与系统手势。
-- **放下指虎**（所有在线指虎松开触摸板并保持静止 1 秒）→ 自动恢复 PICO 系统手追。
-
-PC 端只是一个随 SteamVR 启停的轻量驱动（`driver_picomixedvr`），通过局域网（`29744` 端口）与头显上的独立 root daemon 通信，日常使用不需要 ADB、VD 画面数据或额外常驻程序。详见[安装与使用指南](docs/PC-SETUP_zh.md)。
-
 ## 使用要求
 
 | 组件 | 要求 |
@@ -60,7 +51,7 @@ PC 端只是一个随 SteamVR 启停的轻量驱动（`driver_picomixedvr`），
 | Root | Magisk ≥ 27000 并开启 **Zygisk**（API v5），或独立 Zygisk 实现（如 ReZygisk / NeoZygisk） |
 | Virtual Desktop（头显） | 官方原版 `VirtualDesktop.Android` **1.34.22.0** 或 **1.34.25.0** |
 | PC（安装与日常使用） | Windows x64、Virtual Desktop Streamer **1.34.22.0** 或 **1.34.25.0**、SteamVR、`adb`（Android platform-tools） |
-| 手势模式启动与指虎切换 | PICO OS 5.13.7（`Pico/Phoenix/PICOA8110:10/5.13.7/smartcm.1761755159:user/dev-keys`）；指虎切换另需 Valve Index 指虎及同一私有局域网 |
+| 手势模式启动 | PICO OS 5.13.7（`Pico/Phoenix/PICOA8110:10/5.13.7/smartcm.1761755159:user/dev-keys`） |
 
 ## 快速开始
 
@@ -69,19 +60,15 @@ PC 端只是一个随 SteamVR 启停的轻量驱动（`driver_picomixedvr`），
 3. 在运行 SteamVR 的同一 Windows 账户下，于解压目录打开普通 PowerShell 并运行：
 
 ```powershell
-# 基础安装：VD-PicoEnhance + SteamVR PICO 手柄电量
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install-vd-picoenhance.ps1
-
-# 基础安装 + 可选的 PicoHand<->Knuckles 指虎/手追自动切换
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install-vd-picoenhance.ps1 -WithKnuckles
 ```
 
 安装器会就地修补 PC 上的 VD OpenVR 驱动（仅在写入 PC 文件时请求管理员确认）、刷入头显 Magisk 模块、自动放置缺失的手部网格，并重启一次头显。全部文件均来自解压后的整合包，脚本不会联网下载任何内容。
 
 > [!TIP]
-> 常用参数：`adb` 不在 `PATH` 时加 `-Adb 'C:\path\to\adb.exe'`；连接多台设备时加 `-Serial <设备>`；非标准 Streamer 路径加 `-DriverPath <驱动 DLL 完整路径>`；手动重启加 `-NoReboot`；自动识别局域网网卡有误时加 `-HeadsetAddress` / `-PcAddress`。详细安装、日常操作和升级说明见 [docs/PC-SETUP_zh.md](docs/PC-SETUP_zh.md)。
+> 常用参数：`adb` 不在 `PATH` 时加 `-Adb 'C:\path\to\adb.exe'`；连接多台设备时加 `-Serial <设备>`；非标准 Streamer 路径加 `-DriverPath <驱动 DLL 完整路径>`；手动重启加 `-NoReboot`。详细安装、日常操作和升级说明见 [docs/PC-SETUP_zh.md](docs/PC-SETUP_zh.md)。
 
-头显重启完成后，正常启动 Virtual Desktop 和 SteamVR 即可。升级时使用新版整合包运行同一条命令；已安装 PicoHand<->Knuckles 时会自动随同升级并保留启停状态，无需再传 `-WithKnuckles`。
+头显重启完成后，正常启动 Virtual Desktop 和 SteamVR 即可。升级时使用新版整合包运行同一条命令。
 
 ## 日常使用
 
@@ -122,14 +109,8 @@ Virtual Desktop 1.34.25.0 启用了原生的自动隐藏手部计时器。如果
 退出 Virtual Desktop 和 SteamVR，通过 ADB 连接头显，在解压目录运行：
 
 ```powershell
-# 完整卸载（恢复 PC 原版 VD 驱动、移除头显模块及已安装的指虎切换模块）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install-vd-picoenhance.ps1 -Action Uninstall
-
-# 仅卸载 PicoHand<->Knuckles（保留 VD-PicoEnhance 与手柄电量显示）
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install-vd-picoenhance.ps1 -Action UninstallKnuckles
 ```
-
-如果只想暂时停用 **PicoHand<->Knuckles** 而不卸载，运行 `-Action Disable`（用 `-Action Enable` 重新开启）。
 
 如需在 Magisk 中手动停用头显模块，直接在 Magisk 管理器中关闭开关，或以 root 执行 `touch /data/adb/modules/vdhs_zygisk/disable` 后重启。停用或移除模块后，可删除 `/data/data/VirtualDesktop.Android/vdhs/` 清理暂存文件、已保存的开关、`hand_gesture.txt` 和自定义网格。
 
@@ -209,7 +190,7 @@ python tools/mesh/xrshell_mesh.py blob --apk /path/to/XRShell.apk --out out
 <details>
 <summary><strong>仅安装头显与注入对照测试（<code>mode.txt</code>）</strong></summary>
 
-- **仅安装头显**：给 `install-vd-picoenhance.ps1` 加上 `-HeadsetOnly`，或在 Magisk 管理器中选择 **模块 → 从本地安装** 刷入 `vdhs_zygisk.zip` 并重启。此方式不配置 PC 手柄电量显示和 PicoHand<->Knuckles。
+- **仅安装头显**：给 `install-vd-picoenhance.ps1` 加上 `-HeadsetOnly`，或在 Magisk 管理器中选择 **模块 → 从本地安装** 刷入 `vdhs_zygisk.zip` 并重启。此方式不配置 PC 手柄电量显示。
 - **注入对照模式（`Mode 1`）**：安装时传入 `-Mode 1`，或以 root 将 `/data/adb/modules/vdhs_zygisk/payload/mode.txt` 改为 `1` 并重启。模式 `1` 仅验证 Zygisk 注入与 Mono 可达性，不启动兼容层、Shell 接收端和启动助手；改回 `2` 并重启即可恢复完整模式。
 
 </details>
@@ -225,7 +206,6 @@ flowchart LR
         VD["VirtualDesktop.Android<br/>libvdhs.so + VdHsMod.dll"]
         SH["com.picoxr.xrshell<br/>libvdhs_shell.so"]
         SS["system_server<br/>coldstart DEX"]
-        KD["PicoHand ↔ Knuckles<br/>Root Daemon（可选）"]
 
         Z --> VD
         Z --> SH
@@ -234,11 +214,9 @@ flowchart LR
 
     subgraph PC["Windows PC"]
         VDP["VD Streamer 驱动<br/>本机电量补丁"]
-        KPC["driver_picomixedvr.dll<br/>SteamVR 驱动（可选）"]
     end
 
     VD -->|"VD 串流 + 电量字段"| VDP
-    KD <-->|"局域网 UDP/TCP 29744"| KPC
 ```
 
 在 `VirtualDesktop.Android` 进程内，`libvdhs.so` 通过 ShadowHook 在 VD 自带 `libopenxr_loader.so` 的内存导出符号上安装 inline hook，直达 PICO runtime（`xrMarkApiClass`），完成 FB aim/mesh 合成、零拷贝手部透视开孔、界面专属眼动滤波和手柄电量写入。托管层 `VdHsMod.dll` 全程使用反射，对 VD / Xenko 程序集零编译期依赖，负责扩展列表注入、码率与画质滑块解锁、界面汉化以及手势屏蔽开关。
@@ -254,7 +232,6 @@ flowchart LR
 | `zygisk/` | Magisk/Zygisk 模块：注入器（`jni/`）、`payload/` 配置与汉化词典、模块脚本、`build.ps1` |
 | `coldstart/` | VD 专属 `system_server` 包元数据助手与构建脚本 |
 | `pc/driver/` | 独立 x64 电量代码载荷、PE 修补工具（`NativePatch.cs`）及本机安装 / 恢复脚本 |
-| `knuckles/` | 可选 PicoHand<->Knuckles：SteamVR 驱动（`pc/`）、输入采集（`capture/`）、头显 daemon（`headset/`）与 `build.ps1` |
 | `tools/` | 统一安装器（`install-vd-picoenhance.ps1`）、打包脚本、`mesh/xrshell_mesh.py` 及测试套件（`checks/`） |
 | `assets/mesh/` | Release 附带的 `hand_mesh_fb.bin`、哈希、来源说明与免责声明 |
 | `config/` | `hand_gesture.example.txt` 与 `vd-capability.example.txt` 示例配置 |
@@ -262,7 +239,7 @@ flowchart LR
 
 ### 从源码构建
 
-**构建环境（Windows x64）：** PowerShell（`pwsh`）、.NET SDK、JDK 17（设置 `JAVA_HOME` 或写入不跟踪的 `tools/jdk-path.txt`），以及 Android SDK（设置 `ANDROID_SDK_ROOT` / `ANDROID_HOME` 或写入 `tools/sdk-path.txt`），包含 **NDK 26.1.10909125**、**CMake 3.22.1**、**Android Platform 35** 和 **Build-Tools 35.0.0**。构建 PicoHand<->Knuckles 另需 **Python 3** 与 **Zig 0.13.0**。
+**构建环境（Windows x64）：** PowerShell（`pwsh`）、.NET SDK、JDK 17（设置 `JAVA_HOME` 或写入不跟踪的 `tools/jdk-path.txt`），以及 Android SDK（设置 `ANDROID_SDK_ROOT` / `ANDROID_HOME` 或写入 `tools/sdk-path.txt`），包含 **NDK 26.1.10909125**、**CMake 3.22.1**、**Android Platform 35** 和 **Build-Tools 35.0.0**。
 
 ```powershell
 # 1. 构建原生载荷、托管 mod、启动助手并打包 Magisk 模块（zygisk/dist/vdhs_zygisk.zip）
@@ -271,10 +248,7 @@ pwsh -File zygisk/build.ps1 -Pack
 # 2. 构建 PC 电量载荷（首次下载固定版本的 OpenVR 2.12.14 头文件；离线可用 -OpenVRHeader <文件>）
 pwsh -File pc/driver/build.ps1
 
-# 3. 构建可选的 PicoHand<->Knuckles（按需传 -Zig / -Python / -SdkRoot / -OpenVRRoot）
-pwsh -File knuckles/build.ps1
-
-# 4. 组装完整 Release 整合包（VD-PicoEnhance-v<版本号>.zip 与 SHA256SUMS.txt）
+# 3. 组装完整 Release 整合包（VD-PicoEnhance-v<版本号>.zip 与 SHA256SUMS.txt）
 pwsh -File tools/pack-release.ps1
 ```
 
@@ -284,7 +258,6 @@ pwsh -File tools/pack-release.ps1
 
 - **Root 与运行时注入**：模块需要 root，会向 `VirtualDesktop.Android`、`com.picoxr.xrshell`（手势接收端）以及 PICO OS 5.13.7 的 `system_server`（仅处理 VD 元数据）注入代码。请只在自己的设备上安装自行构建或信任的版本。Shell 接收端与启动助手均不注入 OpenXR runtime 服务，也不修改全局手追开关。
 - **原版 APK 与本机补丁**：官方 Android APK、清单和签名保持原样。PC 电量补丁在你的电脑上就地修补 `driver_VirtualDesktop.dll`，并在同目录保留精确原件备份。
-- **局域网配对密钥（PicoHand<->Knuckles）**：发现与控制通过局域网 TCP/UDP `29744` 端口明文携带配对密钥。请在可信的家庭局域网内使用，切勿将 `29744` 端口映射到公网。Windows 上的凭据文件仅当前用户和 `SYSTEM` 可读。
 - **干净仓库**：除 Release 整合包附带的手部网格 blob 外（见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)），本仓库不包含任何 Virtual Desktop、Xenko、Mono 或 PICO 二进制与源码。
 - **反馈问题**：提交 Issue 时请附带头显型号、PICO OS 版本、Virtual Desktop 版本和脱敏后的日志片段，勿上传设备序列号或密钥。
 
@@ -292,7 +265,8 @@ pwsh -File tools/pack-release.ps1
 
 | 项目 | 说明 |
 |---|---|
-| **[VD-PicoEnhance](https://github.com/WolalaQAQ/VD-PicoEnhance)** | Virtual Desktop 手追、手部透视、眼动修正、码率/分辨率解锁、手柄电量与指虎切换 *(本仓库)* |
+| **[VD-PicoEnhance](https://github.com/WolalaQAQ/VD-PicoEnhance)** | Virtual Desktop 手追、手部透视、眼动修正、码率/分辨率解锁、手柄电量 *(本仓库)* |
+| **[PicoIndexBridge](https://github.com/WolalaQAQ/PicoIndexBridge)** | Valve Index 指虎与 PICO 光学手追热切换现由该项目维护 |
 | **[PicoET-Enhance](https://github.com/WolalaQAQ/PicoET-Enhance)** | PICO 4 Pro 真实瞳孔、左右眼独立表情、90/90 Hz 追踪、头显端后处理调节与局域网相机广播 |
 | **[PicoFacialBridge](https://github.com/WolalaQAQ/PicoFacialBridge)** | PICO 头显到 PC 的眼追与面捕数据桥接 |
 | **[UnifiedPicoModule](https://github.com/WolalaQAQ/UnifiedPicoModule)** | 面向 VRCFaceTracking 的 PICO 眼追 / 面捕 PC 接收模块 |

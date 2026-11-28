@@ -2,6 +2,10 @@
 
 English | [简体中文](CHANGELOG_zh.md)
 
+## [Unreleased]
+
+Hot-switching between Valve Index controllers (Knuckles) and PICO optical hand tracking is now maintained in [PicoIndexBridge](https://github.com/WolalaQAQ/PicoIndexBridge).
+
 ## 1.2.2 — 2026-11-21
 
 ### Fixes

@@ -31,7 +31,6 @@ if [ "$(read_setting "$MODDIR/payload/mode.txt" 2)" != 2 ]; then
 fi
 
 # Retain the old recovery executable for upgrades, never start the old owner.
-# The optional PicoHand<->Knuckles module has its own lifecycle and state root.
 if [ -d /data/adb/vdhs_mixedvr ]; then
     sh "$MODDIR/mixedvr.sh" disable >> /data/adb/vdhs_zygisk.log 2>&1
 fi
