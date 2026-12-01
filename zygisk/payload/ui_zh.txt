@@ -110,6 +110,8 @@ Uses eye tracking to optimize the stream	使用眼动追踪优化串流
 Video buffering	视频缓冲
 Center to play space (Stage tracking)	以活动空间中心定位（Stage 追踪）
 Track controllers	追踪手柄
+Track controllers in PCVR games	在 PCVR 游戏中追踪手柄
+Track hands in PCVR games	在 PCVR 游戏中追踪双手
 Show performance overlay	显示性能面板
 Name	名称
 Recently played	最近播放
@@ -201,6 +203,7 @@ Ultra	超高
 Godlike	Godlike
 Disabling video buffering will cause stutters and frame drops in your VR games.\nAre you sure you want to do this?	关闭视频缓冲会导致 VR 游戏卡顿和掉帧。\n确定要关闭吗？
 Your controllers won't appear in your VR games.\nAre you sure you want to do this?	手柄将不会出现在 VR 游戏中。\n确定要继续吗？
+Your controllers/hands won't appear in your VR games.\nAre you sure you want to do this?	手柄和双手将不会出现在 VR 游戏中。\n确定要继续吗？
 # Performance overlay: fixed states only; telemetry and product names are excluded.
 No	否
 USB Speed	USB 速率

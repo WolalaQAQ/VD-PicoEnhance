@@ -96,7 +96,7 @@ Virtual Desktop 1.34.25.0 activates its built-in automatic hand-hiding timer. If
 
 ## Troubleshooting & Known Issues
 
-- **Pinch (trigger) does not switch the main hand in SteamVR**: With an open hand, the synthesized trigger rests around `0.27` instead of `0`, while VD requires an exact `1.0` digital click transition. A managed-layer dead-zone remap is planned.
+- **Pinch (trigger) in SteamVR**: In VD 1.34.22.0 and earlier 1.34.25.0 builds (`10722`), the finger-curl trigger rests around `0.27` with an open hand and requires `1.0` for a digital click, so pinching may not switch the SteamVR main hand. VD 1.34.25.0 (`10728`) switches PCVR hand triggers to index-pinch strength and `IndexPinching` directly, following the layer's `pinch_on_cm`, `pinch_off_cm`, and `pinch_full_cm` thresholds.
 - **Eye gaze drifts slightly when turning your head**: Residual head-rotation drift remains under active head movement.
 - **Hands flash and disappear after long use**: The OpenXR runtime or SteamVR occasionally freezes hand joints for an extended period. Restarting SteamVR recovers tracking.
 - **PICO shows "gestures not supported" when launching VD in hand mode**: Verify that your firmware matches the supported PICO OS 5.13.7 fingerprint and that the startup helper is active (see [Hand-mode startup CLI](#advanced-options)).

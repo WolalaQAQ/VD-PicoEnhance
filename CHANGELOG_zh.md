@@ -2,9 +2,22 @@
 
 [English](CHANGELOG.md) | 简体中文
 
-## [Unreleased]
+## 1.3.0 — 2026-12-01
 
-Valve Index 指虎与 PICO 光学手追之间的热切换现由 [PicoIndexBridge](https://github.com/WolalaQAQ/PicoIndexBridge) 维护。
+### 变更与修复
+- 适配 Virtual Desktop `1.34.25.0`（`versionCode 10728`）：为串流页更新后的文案（`Track controllers in PCVR games`、`Track hands in PCVR games`）及取消勾选确认弹窗补充中文汉化，同时保留 `1.34.22.0` 与 `1.34.25.0`（`10722`）旧词条。
+- 进入面向头显或握拳模式、`xrLocateHandJointsEXT` 失败或销毁 hand tracker 时复位捏合迟滞状态，避免恢复跟踪时在 `0.4–0.8 cm` 区间残留旧按下沿；在 `hj_diag()` 诊断日志中为 `pinchS` 增加 `IndexPinching` 数字按压标记（`!`）。
+- 将 Valve Index 指虎与 PICO 光学手追的热切换拆分至独立仓库 [PicoIndexBridge](https://github.com/WolalaQAQ/PicoIndexBridge)，本整合包不再附带 `knuckles/` 组件与 `-WithKnuckles` 参数。
+- 重写中英文用户与开发者文档（`README`、`docs/PC-SETUP`、`docs/ARCHITECTURE`）并保持双语对齐，同步更新 `1.34.25.0`（`10728`）的 SteamVR 裸手扳机说明。
+
+### 设计理由
+- VD `1.34.25.0`（`10728`）将 PCVR 裸手扳机从食指弯折估算改为直接读取 `aimState.PinchStrengthIndex` 与 `IndexPinching`。在非正常模式及追踪中断时清理按手保存的捏合迟滞状态，可在不改变常规 `pinch_on_cm` / `pinch_off_cm` 手感的前提下消除残留按下沿。
+- 将 `PicoIndexBridge` 独立拆分可让 VD-PicoEnhance 专注 Virtual Desktop 运行时增强，避免每次 VD 适配都捆绑独立的 SteamVR 驱动与守护进程。
+
+### 注意事项
+- PC 端 Virtual Desktop Streamer 仍为 `1.34.25.0`，已安装的 PC 手柄电量补丁无需重新修补。
+- 本次未改动 Zygisk 注入器（`arm64-v8a.so`），从 `v1.2.2` 升级载荷文件后在下次启动 Virtual Desktop 时自动生效，无需重启头显。
+- 已在 PICO 4 Pro / PICO OS 5.13.7（SELinux Enforcing）与 Virtual Desktop `1.34.25.0`（`10728`）上验证通过。
 
 ## 1.2.2 — 2026-11-21
 

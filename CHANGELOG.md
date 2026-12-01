@@ -2,9 +2,22 @@
 
 English | [简体中文](CHANGELOG_zh.md)
 
-## [Unreleased]
+## 1.3.0 — 2026-12-01
 
-Hot-switching between Valve Index controllers (Knuckles) and PICO optical hand tracking is now maintained in [PicoIndexBridge](https://github.com/WolalaQAQ/PicoIndexBridge).
+### Changes & Fixes
+- Adapt to Virtual Desktop `1.34.25.0` (`versionCode 10728`): add Chinese localization entries for the updated Streaming tab labels (`Track controllers in PCVR games`, `Track hands in PCVR games`) and the updated confirmation dialog, while retaining entries for `1.34.22.0` and `1.34.25.0` (`10722`).
+- Reset hand-pinch hysteresis state when entering palm-facing or fist modes, on `xrLocateHandJointsEXT` failure, or on `xrDestroyHandTrackerEXT` so tracking recovery in the `0.4–0.8 cm` band does not re-emit a stale press edge; mark the digital `IndexPinching` bit (`!`) in `hj_diag()` logs.
+- Move Valve Index controller (Knuckles) <-> PICO optical hand tracking hot-switching out of this repository into [PicoIndexBridge](https://github.com/WolalaQAQ/PicoIndexBridge); the `knuckles/` components and `-WithKnuckles` installer flag are no longer bundled here.
+- Rewrite user and developer documentation (`README`, `docs/PC-SETUP`, `docs/ARCHITECTURE`) with full English/Chinese parity, and update the SteamVR hand-trigger troubleshooting note for VD `1.34.25.0` (`10728`).
+
+### Design Rationale
+- VD `1.34.25.0` (`10728`) switches PCVR raw hand triggers from finger-curl estimation to `aimState.PinchStrengthIndex` and `IndexPinching`. Clearing per-hand pinch hysteresis across non-normal hand modes and tracking interruptions prevents stale trigger edges without altering the normal `pinch_on_cm` / `pinch_off_cm` feel.
+- Separating `PicoIndexBridge` keeps VD-PicoEnhance focused on Virtual Desktop runtime enhancements and avoids bundling an independent SteamVR driver/daemon inside VD updates.
+
+### Notes & Caveats
+- Virtual Desktop Streamer on PC remains `1.34.25.0`; existing PC controller battery patches do not need to be re-applied.
+- The Zygisk injector (`arm64-v8a.so`) is unchanged from `v1.2.2`; upgrading the module payloads takes effect on the next Virtual Desktop launch without rebooting the headset.
+- Verified on PICO 4 Pro / PICO OS 5.13.7 (SELinux Enforcing) with Virtual Desktop `1.34.25.0` (`10728`).
 
 ## 1.2.2 — 2026-11-21
 

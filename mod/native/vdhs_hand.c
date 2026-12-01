@@ -206,6 +206,7 @@ typedef struct {
 } XrHandTrackingAimStateFB;
 static void aim_update(uint32_t hand, XrHandle session, const XrHandJointsLocateInfoEXT* li,
                        const XrHandJointLocationsEXT* loc, XrHandTrackingAimStateFB* aim);
+static void aim_reset_hand(uint32_t hand);
 
 static void mesh_selftest(XrHandle tracker, uint32_t hand);
 static int hj_freeze_gate(uint32_t hand, XrHandJointLocationsEXT* loc);
@@ -244,9 +245,11 @@ static XrResult w_destroy_ht(XrHandle h) {
 #ifdef VDHS_SESSION_LOCAL
     session_local_observe_destroy(h, r);
 #endif
+    uint32_t hand = 0;
     pthread_mutex_lock(&g_ht_lock);
-    for (int i = 0; i < MAX_HT; i++) if (g_ht[i].h == h) { g_ht[i].h = 0; g_ht[i].hand = 0; g_ht[i].session = 0; }
+    for (int i = 0; i < MAX_HT; i++) if (g_ht[i].h == h) { hand = g_ht[i].hand; g_ht[i].h = 0; g_ht[i].hand = 0; g_ht[i].session = 0; }
     pthread_mutex_unlock(&g_ht_lock);
+    aim_reset_hand(hand);
     LOGI("hand: xrDestroyHandTrackerEXT h=0x%llx r=%d", (unsigned long long)h, r);
     return r;
 }
@@ -349,6 +352,7 @@ static XrResult w_locate_hj(XrHandle tracker, const XrHandJointsLocateInfoEXT* l
         if (gated) frozen_ms = -frozen_ms;
     }
     if (r == 0 && aim) aim_update(hand, session, li, loc, aim);
+    else if (r != 0) aim_reset_hand(hand);
     if (r == 0 && loc) hj_diag(hand, loc, frozen_ms, gated, aim);
     if (r == 0 && loc) snap_update(hand, loc, frozen_ms);
 
@@ -808,11 +812,23 @@ static void hj_diag(uint32_t hand, const XrHandJointLocationsEXT* loc, int froze
     float a_palm = acosf(fmaxf(-1.0f, fminf(1.0f, vdot(palm_mz, wm)))) * R;
     float a_idx = acosf(fmaxf(-1.0f, fminf(1.0f, vdot(i_mz, i_dir)))) * R;
     LOGI("hj: hand=%u act=%d gated=%d frozen=%dms trig=%.2f%s grip=%.2f%s ix=%.2f/%.2f/%.2f g=%.2f/%.2f/%.2f "
-         "fd_i=%.2f fd_m=%.2f d_index=%.1fcm pinchS=%.2f r7=(%.2f,%.2f,%.2f,%.2f) palm_in_wrist=(%.2f,%.2f,%.2f,%.2f) "
+         "fd_i=%.2f fd_m=%.2f d_index=%.1fcm pinchS=%.2f%s r7=(%.2f,%.2f,%.2f,%.2f) palm_in_wrist=(%.2f,%.2f,%.2f,%.2f) "
          "palmZ_vs_wm=%.0fdeg idxZ_vs_bone=%.0fdeg",
          hand, (int)loc->isActive, gated, frozen_ms, trig, trig >= 1.0f - 1e-6f ? "!" : "", grip,
          grip >= 1.0f - 1e-6f ? "!" : "", ix[0], ix[1], ix[2], g0, g1, g2, fd_i, fd_m, d_index,
-         aim ? aim->pinchStrengthIndex : -1.0f, r7.x, r7.y, r7.z, r7.w, r1.x, r1.y, r1.z, r1.w, a_palm, a_idx);
+         aim ? aim->pinchStrengthIndex : -1.0f, (aim && (aim->status & AIM_PINCH(0))) ? "!" : "",
+         r7.x, r7.y, r7.z, r7.w, r1.x, r1.y, r1.z, r1.w, a_palm, a_idx);
+}
+
+static void aim_reset_hand(uint32_t hand) {
+    if (hand != 1 && hand != 2) return;
+    hand_state* hs = &g_hs[hand];
+    memset(hs->pinching, 0, sizeof hs->pinching);
+    hs->facing = 0;
+    hs->menu_start_ms = 0;
+    hs->init = 0;
+    if (hs->menu_pressed) { hs->menu_pressed = 0; hs->menu_release_ms = now_ms(); }
+    g_menu_any = g_hs[1].menu_pressed || g_hs[2].menu_pressed;
 }
 
 static void aim_update(uint32_t hand, XrHandle session, const XrHandJointsLocateInfoEXT* li,
@@ -965,11 +981,13 @@ static void aim_update(uint32_t hand, XrHandle session, const XrHandJointsLocate
         mode = 3;   // fist toward the headset: leave it to the PICO system gesture
         aim->status = 0;
         aim->pinchStrengthIndex = aim->pinchStrengthMiddle = aim->pinchStrengthRing = aim->pinchStrengthLittle = 0;
+        memset(hs->pinching, 0, sizeof hs->pinching);
         hs->menu_start_ms = 0;
         if (hs->menu_pressed) { hs->menu_pressed = 0; hs->menu_release_ms = t; }
     } else if (facing) {
         aim->status = AIM_COMPUTED | AIM_SYSTEM;
         aim->pinchStrengthIndex = aim->pinchStrengthMiddle = aim->pinchStrengthRing = aim->pinchStrengthLittle = 0;
+        memset(hs->pinching, 0, sizeof hs->pinching);
         // Start needs the stricter menu thresholds; once holding, the normal
         // pinch hysteresis / facing keep it (so it does not flicker).
         float menu_hold_cm = G.menu_pinch_cm + 0.5f > G.pinch_off_cm ? G.menu_pinch_cm + 0.5f : G.pinch_off_cm;

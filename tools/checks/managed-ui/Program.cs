@@ -574,8 +574,12 @@ public static class Program
     private static void TableTest()
     {
         var table = (Dictionary<string, string>)Call(Localize, "LoadTable", "zh-CN");
-        string source = "Your controllers won't appear in your VR games.\nAre you sure you want to do this?";
-        Check(table[source].Contains("\n") && !table[source].Contains("\\n"), "escaped line break not decoded");
+        string legacyConfirm = "Your controllers won't appear in your VR games.\nAre you sure you want to do this?";
+        Check(table[legacyConfirm].Contains("\n") && !table[legacyConfirm].Contains("\\n"), "escaped line break not decoded");
+        string newConfirm = "Your controllers/hands won't appear in your VR games.\nAre you sure you want to do this?";
+        Check(table[newConfirm] == "手柄和双手将不会出现在 VR 游戏中。\n确定要继续吗？", "10728 confirmation dialog mismatch");
+        Check(table["Track controllers in PCVR games"] == "在 PCVR 游戏中追踪手柄", "10728 Track controllers caption missing");
+        Check(table["Track hands in PCVR games"] == "在 PCVR 游戏中追踪双手", "10728 Track hands caption missing");
     }
     private static void LanguageTest()
     {
