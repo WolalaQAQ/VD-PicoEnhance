@@ -26,6 +26,7 @@ $files = @{
     'CHANGELOG_zh.md'='CHANGELOG_zh.md'
     'config/hand_gesture.example.txt'='config/hand_gesture.example.txt'
     'assets/mesh/README.md'='assets/mesh/README.md'
+    'assets/mesh/README_zh.md'='assets/mesh/README_zh.md'
     'docs/ARCHITECTURE.md'='docs/ARCHITECTURE.md'
     'docs/ARCHITECTURE_zh.md'='docs/ARCHITECTURE_zh.md'
     'docs/PC-SETUP.md'='docs/PC-SETUP.md'

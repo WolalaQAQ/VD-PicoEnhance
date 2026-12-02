@@ -33,7 +33,16 @@ namespace Xenko.UI
 namespace Xenko.UI.Controls
 {
     public class ContentControl : Xenko.UI.UIElement { public Xenko.UI.UIElement Content { get; set; } }
-    public class CheckBox : ContentControl { public bool IsChecked { get; set; } }
+    public class CheckBox : ContentControl
+    {
+        public bool ThrowOnIsChecked;
+        private bool _isChecked;
+        public bool IsChecked
+        {
+            get { if (ThrowOnIsChecked) throw new InvalidOperationException("broken checkbox"); return _isChecked; }
+            set { _isChecked = value; }
+        }
+    }
     public class TextBlock : Xenko.UI.UIElement
     {
         private string _text;
@@ -583,10 +592,121 @@ public static class Program
     }
     private static void LanguageTest()
     {
-        foreach (string language in new[] { "zh", "zh-CN", "zh-TW", "zh-HK", "zh-Hans-CN", "zh-Hant-TW", "ZH-cn" })
-            Check(Call(Localize, "LoadTable", language) != null, "Chinese system language was not enabled: " + language);
-        foreach (string language in new[] { null, "", "en-US", "ja-JP", "de-DE", "ko-KR", "zho", "zhong" })
-            Check(Call(Localize, "LoadTable", language) == null, "non-Chinese language loaded a dictionary: " + language);
+        string cfg = Path.Combine(Path.GetDirectoryName(typeof(Program).Assembly.Location), "hand_gesture.txt");
+        if (File.Exists(cfg)) File.Delete(cfg);
+        try
+        {
+            foreach (string language in new[] { "zh", "zh-CN", "zh-TW", "zh-HK", "zh-Hans-CN", "zh-Hant-TW", "ZH-cn" })
+                Check(Call(Localize, "LoadTable", language) != null, "Chinese system language was not enabled: " + language);
+            foreach (string language in new[] { null, "", "en-US", "ja-JP", "de-DE", "ko-KR", "zho", "zhong" })
+                Check(Call(Localize, "LoadTable", language) == null, "non-Chinese language loaded a dictionary: " + language);
+            File.WriteAllText(cfg, "# opt out of Chinese UI\nui_localize = 0\n");
+            foreach (string language in new[] { "zh", "zh-CN", "zh-TW" })
+                Check(Call(Localize, "LoadTable", language) == null, "ui_localize=0 did not disable Chinese UI: " + language);
+            // UTF-8 BOM + CRLF on line 1 (e.g. Windows Notepad) must also be parsed.
+            byte[] body = System.Text.Encoding.UTF8.GetBytes("ui_localize = 0\r\n");
+            byte[] withBom = new byte[3 + body.Length];
+            withBom[0] = 0xEF; withBom[1] = 0xBB; withBom[2] = 0xBF;
+            Array.Copy(body, 0, withBom, 3, body.Length);
+            File.WriteAllBytes(cfg, withBom);
+            var payloadCfg = typeof(Program).Assembly.GetType("VdHsMod.PayloadConfig", true);
+            string rawRead = (string)Call(payloadCfg, "ReadViaFileStream", cfg);
+            Check(rawRead.StartsWith("ui_localize", StringComparison.Ordinal), "ReadViaFileStream did not strip UTF-8 BOM");
+            Check(Call(Localize, "LoadTable", "zh-CN") == null, "UTF-8 BOM ui_localize=0 did not disable Chinese UI");
+            File.WriteAllText(cfg, "ui_localize = 1 # re-enable\n");
+            Check(Call(Localize, "LoadTable", "zh-CN") != null, "ui_localize=1 did not enable Chinese UI");
+        }
+        finally { if (File.Exists(cfg)) File.Delete(cfg); }
+    }
+    private static void DecoupledLimitsTest()
+    {
+        string limitsPath = Path.Combine(Path.GetDirectoryName(typeof(Program).Assembly.Location), "streaming_limits.txt");
+        if (File.Exists(limitsPath)) File.Delete(limitsPath);
+        try
+        {
+            var panel = Panel();
+            var game = (MockGame)VirtualDesktop.Mobile.InputManager._game;
+            var vr = new LimitsStreamingTab();
+            var desktop = new LimitsSettingsTab();
+            panel._tabPanels[4] = desktop;
+            panel._tabPanels[5] = vr;
+            // Break GestureToggle's anchor on purpose: StreamingLimits must still bind.
+            ((MockInputTab)panel._tabPanels[3])._chkAutoHideHands = null;
+            MockGame.RequireUiThread = true;
+            Check(!(bool)Call(Toggle, "TryInstall"), "toggle unexpectedly installed without anchor");
+            Check(vr._sldQuality.Maximum == 7, "StreamingLimits did not bind when GestureToggle failed");
+
+            // Now simulate a throwing checkbox on Mirror() while a pending streaming-limits save exists.
+            var brokenBox = new Xenko.UI.Controls.CheckBox { ThrowOnIsChecked = true };
+            Toggle.GetField("_checkBox", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, brokenBox);
+            VirtualDesktop.Mobile.SharedUserSettings.Default.VRBitrateLimit = 2.5f;
+            var limitsType = typeof(Program).Assembly.GetType("VdHsMod.StreamingLimits", true);
+            bool loggedCheckboxError = false;
+            try { Call(Toggle, "Mirror"); } catch { loggedCheckboxError = true; }
+            Check(loggedCheckboxError, "Expected Mirror to log the broken checkbox error");
+            Check(File.Exists(limitsPath) && File.ReadAllText(limitsPath).Contains("vr=2.5"),
+                "Mirror did not flush StreamingLimits when GestureToggle checkbox threw");
+
+            // Verify failed atomic overwrite preserves existing good file AND preserves _dirty for retry.
+            brokenBox.ThrowOnIsChecked = false;
+            VirtualDesktop.Mobile.SharedUserSettings.Default.VRBitrateLimit = 2.8f;
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+            {
+                File.SetAttributes(limitsPath, FileAttributes.ReadOnly);
+                try
+                {
+                    bool threw = false;
+                    try { Call(limitsType, "Flush"); } catch { threw = true; }
+                    Check(threw, "Expected Flush to throw when target file is read-only");
+                    Check((int)limitsType.GetField("_dirty", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null) == 1,
+                        "Failed Flush cleared _dirty instead of preserving retry");
+                    Check(File.Exists(limitsPath) && File.ReadAllText(limitsPath).Contains("vr=2.5"),
+                        "Failed atomic Save damaged or removed the existing good preferences file");
+                }
+                finally { File.SetAttributes(limitsPath, FileAttributes.Normal); }
+            }
+            Call(Toggle, "Mirror");
+            Check(File.Exists(limitsPath) && File.ReadAllText(limitsPath).Contains("vr=2.8"),
+                "Subsequent Mirror did not retry previously failed StreamingLimits save");
+
+            // Verify an unreadable preferences file does not disable slider unlocking, AND a later
+            // disk read on UI recreation never overwrites a newer user edit.
+            File.WriteAllText(limitsPath, "vr=2.1\ndesktop=0.5\nquality=5\n");
+            limitsType.GetField("_loaded", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, false);
+            limitsType.GetField("_userEdited", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, false);
+            limitsType.GetField("_savedVR", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, null);
+            limitsType.GetField("_root", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, null);
+            MockGame.RequireUiThread = false;
+            var freshVr = new LimitsStreamingTab();
+            MockGame.RequireUiThread = true;
+            panel._tabPanels[5] = freshVr;
+            using (new FileStream(limitsPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Call(Toggle, "Mirror");
+                Check(freshVr._sldQuality.Maximum == 7, "Unreadable preferences file prevented StreamingLimits from binding sliders");
+                // User edits while file was unreadable.
+                VirtualDesktop.Mobile.SharedUserSettings.Default.VRBitrateLimit = 2.6f;
+            }
+            // File is now readable again and UI recreates (_root reset); stale vr=2.1 must NOT overwrite user's 2.6.
+            limitsType.GetField("_root", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, null);
+            MockGame.RequireUiThread = false;
+            var reboundVr = new LimitsStreamingTab();
+            MockGame.RequireUiThread = true;
+            panel._tabPanels[5] = reboundVr;
+            Call(Toggle, "Mirror");
+            Check(Math.Abs(VirtualDesktop.Mobile.SharedUserSettings.Default.VRBitrateLimit - 2.6f) < 0.001f,
+                "Late preference load on rebind overwrote a newer user edit");
+            Check(File.ReadAllText(limitsPath).Contains("vr=2.6"),
+                "Rebind did not persist the newer user edit");
+        }
+        finally
+        {
+            if (File.Exists(limitsPath))
+            {
+                try { File.SetAttributes(limitsPath, FileAttributes.Normal); } catch { }
+                File.Delete(limitsPath);
+            }
+        }
     }
     private static void OverlayTest(string scenario)
     {
@@ -746,6 +866,7 @@ public static class Program
         else if (s == "templates") TemplateTest();
         else if (s == "table") TableTest();
         else if (s == "language") LanguageTest();
+        else if (s == "decoupled-limits") DecoupledLimitsTest();
         else if (s == "font-restore" || s == "font-pending") FontRestoreTest(s);
         else if (s.StartsWith("overlay", StringComparison.Ordinal)) OverlayTest(s);
         else if (s == "cache" || s == "font-late" || s == "new-toggle" || s == "new-root" || s == "new-tab" ||

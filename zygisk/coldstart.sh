@@ -71,7 +71,7 @@ case "$ACTION" in
             0) ;;
             1)
                 requested=$(read_setting "$MODDIR/vd-capability.txt")
-                case "$?" in 0) ;; 1) requested=1 ;; *) fail "invalid module request" ;; esac
+                case "$?" in 0) ;; 1) requested=default ;; *) fail "invalid module request" ;; esac
                 ;;
             *) fail "invalid saved request" ;;
         esac

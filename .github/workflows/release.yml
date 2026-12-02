@@ -68,9 +68,13 @@ jobs:
           pwsh -NoProfile -File tools/checks/test-pack-module.ps1
           if ($LASTEXITCODE) { throw 'Module ZIP check failed.' }
           pwsh -NoProfile -File tools/checks/test-pc-package.ps1 -PackagePath pc/driver/build
-          if ($LASTEXITCODE) { throw 'PC capsule check failed.' }
+          if ($LASTEXITCODE) { throw 'PC capsule check failed (pwsh).' }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/checks/test-pc-package.ps1 -PackagePath pc/driver/build
+          if ($LASTEXITCODE) { throw 'PC capsule check failed (Windows PowerShell).' }
           pwsh -NoProfile -File tools/checks/test-unified-installer.ps1 -InstallerPath tools/install-vd-picoenhance.ps1
-          if ($LASTEXITCODE) { throw 'Unified installer check failed.' }
+          if ($LASTEXITCODE) { throw 'Unified installer check failed (pwsh).' }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/checks/test-unified-installer.ps1 -InstallerPath tools/install-vd-picoenhance.ps1
+          if ($LASTEXITCODE) { throw 'Unified installer check failed (Windows PowerShell).' }
 
       - name: Prepare release assets
         run: pwsh -NoProfile -File tools/pack-release.ps1

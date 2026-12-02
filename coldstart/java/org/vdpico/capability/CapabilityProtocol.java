@@ -13,11 +13,37 @@ final class CapabilityProtocol {
     static final String TARGET = "VirtualDesktop.Android";
     static final String KEY = "handtracking";
     static final String DESCRIPTOR = "android.content.pm.IPackageManager";
-    static final String FINGERPRINT =
+    static final String VERIFIED_FINGERPRINT =
             "Pico/Phoenix/PICOA8110:10/5.13.7/smartcm.1761755159:user/dev-keys";
     static final long MAX_GENERATION = 0xffffffffL;
 
     private CapabilityProtocol() { }
+
+    static boolean isVerifiedFirmware(int sdkInt, String fingerprint) {
+        return sdkInt == 29 && VERIFIED_FINGERPRINT.equals(fingerprint);
+    }
+
+    static boolean isEligibleFirmware(int sdkInt, String fingerprint) {
+        if (sdkInt != 29 || fingerprint == null
+                || !fingerprint.regionMatches(true, 0, "Pico/", 0, 5)) {
+            return false;
+        }
+        String lower = fingerprint.toLowerCase(java.util.Locale.US);
+        return lower.contains("/picoa8110:") || lower.contains("/a8110:")
+                || lower.startsWith("pico/phoenix/") || lower.startsWith("pico/phoenix_")
+                || lower.startsWith("pico/pico4/");
+    }
+
+    static boolean isValidPhase(String phase) {
+        return oneOf(phase, "waiting", "disabled", "applied",
+                "native", "conflict", "unsupported", "error");
+    }
+
+    static boolean isSuccessfulPhase(boolean requested, String phase, String actual) {
+        return ("disabled".equals(phase) && !"unobserved".equals(actual))
+                || ("unsupported".equals(phase) && !requested)
+                || (oneOf(phase, "applied", "native") && requested && "int1".equals(actual));
+    }
 
     static boolean isCommand(String command) {
         return "status".equals(command) || "enable".equals(command)

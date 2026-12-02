@@ -28,7 +28,14 @@ foreach ($name in @('install.ps1')) {
     Assert ($errors.Count -eq 0) "Invalid PowerShell syntax in $name"
 }
 Rejects { [VdPicoEnhance.NativePatch]::Apply([byte[]]@(1,2,3),$capsule) }
-Write-Host 'PASS: own-code capsule metadata/exports, portable paths, script syntax, unsupported original refusal.'
+$missingLog = Join-Path ([IO.Path]::GetTempPath()) ('vd-pc-missing-' + [Guid]::NewGuid().ToString('N') + '.log')
+try {
+    Rejects { & (Join-Path $PackagePath 'install.ps1') -Action Install -DriverPath (Join-Path $PackagePath 'missing_driver.dll') -PackagePath $PackagePath -LogPath $missingLog } 'VD Streamer driver not found.*-DriverPath'
+    Assert ((Test-Path -LiteralPath $missingLog) -and ((Get-Content -LiteralPath $missingLog -Raw) -match 'VD Streamer driver not found')) 'Missing-driver error was not written to -LogPath.'
+} finally {
+    if (Test-Path -LiteralPath $missingLog) { Remove-Item -LiteralPath $missingLog -Force }
+}
+Write-Host 'PASS: own-code capsule metadata/exports, portable paths, script syntax, missing/unsupported original refusal.'
 if (-not $OriginalDriver) { Write-Host 'Vendor original not supplied: installer transaction fixtures were not run.'; return }
 $original = [IO.File]::ReadAllBytes([IO.Path]::GetFullPath($OriginalDriver))
 $originalHash = [VdPicoEnhance.NativePatch]::Hash($original)

@@ -16,6 +16,26 @@ ui_print "- Hand mesh is bundled and installed on first launch if missing."
 ui_print "- SteamVR hand passthrough follows VD's own VR hand-passthrough setting."
 ui_print "- PICO battery forwarding is enabled; install the PC battery patch with the unified installer."
 
+zygisk_detected=0
+if command -v magisk >/dev/null 2>&1; then
+    if [ "$(magisk --sqlite "SELECT value FROM settings WHERE key='zygisk'" 2>/dev/null || true)" = "value=1" ]; then
+        zygisk_detected=1
+    fi
+fi
+if [ "$zygisk_detected" -eq 0 ]; then
+    for zdir in /data/adb/modules /data/adb/modules_update; do
+        for zmod in rezygisk zygisksu neozygisk zygisk_next; do
+            if [ -d "$zdir/$zmod" ] && [ ! -e "$zdir/$zmod/disable" ] && [ ! -e "$zdir/$zmod/remove" ]; then
+                zygisk_detected=1
+                break 2
+            fi
+        done
+    done
+fi
+if [ "$zygisk_detected" -eq 0 ]; then
+    ui_print "- Note: Zygisk was not detected as enabled. Enable Zygisk in Magisk (or install ReZygisk / ZygiskNext) or this module will not load."
+fi
+
 # Restore legacy tracking state before Magisk replaces the old executable.
 OLD_MODULE=/data/adb/modules/vdhs_zygisk
 if [ -f "$OLD_MODULE/mixedvr.sh" ] && [ -d /data/adb/vdhs_mixedvr ]; then

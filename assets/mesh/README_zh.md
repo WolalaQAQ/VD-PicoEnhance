@@ -11,7 +11,7 @@
 - 26 个 OpenXR 关节绑定姿态、半径和父级索引（按 `XrHandJointEXT` 顺序）
 - 已转换到 OpenXR / FB 坐标系与绕序约定的顶点位置、法线、UV、蒙皮权重 / 骨骼索引和三角形索引
 
-完整二进制布局定义见 [`tools/mesh/xrshell_mesh.py`](../../tools/mesh/xrshell_mesh.py) 文件头部注释。
+完整二进制布局定义见源码仓库中的 [`tools/mesh/xrshell_mesh.py`](https://github.com/WolalaQAQ/VD-PicoEnhance/blob/main/tools/mesh/xrshell_mesh.py) 文件头部注释。
 
 ## 来源与完整性校验
 

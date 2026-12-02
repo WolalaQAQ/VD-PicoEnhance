@@ -34,11 +34,43 @@ public interface IBinder { Object queryLocalInterface(String descriptor); }''',
     'android/os/ServiceManager.java': '''package android.os;
 public class ServiceManager {
     public static Object current;
+    public static boolean failNextCheck;
     public static IBinder checkService(String name) {
+        if (failNextCheck) { failNextCheck = false; throw new RuntimeException("transient binder failure"); }
         if (!"package".equals(name) || current == null) return null;
         return new IBinder() { public Object queryLocalInterface(String descriptor) { return current; } };
     }
 }''',
+    'android/net/Credentials.java': '''package android.net;
+public class Credentials {
+    public int getUid() { return 1000; }
+    public int getPid() { return 123; }
+}''',
+    'android/net/LocalSocketAddress.java': '''package android.net;
+public class LocalSocketAddress {
+    public enum Namespace { ABSTRACT }
+    public LocalSocketAddress(String name, Namespace ns) { }
+}''',
+    'android/net/LocalSocket.java': '''package android.net;
+public class LocalSocket implements java.io.Closeable {
+    public void connect(LocalSocketAddress a) throws java.io.IOException { }
+    public void setSoTimeout(int ms) throws java.io.IOException { }
+    public Credentials getPeerCredentials() throws java.io.IOException { return new Credentials(); }
+    public java.io.OutputStream getOutputStream() throws java.io.IOException { return null; }
+    public java.io.InputStream getInputStream() throws java.io.IOException { return null; }
+    public void shutdownOutput() throws java.io.IOException { }
+    public void close() throws java.io.IOException { }
+}''',
+    'android/system/ErrnoException.java': '''package android.system;
+public class ErrnoException extends Exception {
+    private static final long serialVersionUID = 1L;
+    public final int errno;
+    public ErrnoException(String f, int e) { this.errno = e; }
+}''',
+    'android/system/OsConstants.java': '''package android.system;
+public final class OsConstants { public static final int ECONNREFUSED = 111, ENOENT = 2; }''',
+    'android/system/Os.java': '''package android.system;
+public final class Os { public static String strerror(int e) { return "err-" + e; } }''',
     'android/util/ArrayMap.java': '''package android.util;
 public class ArrayMap<K,V> extends java.util.HashMap<K,V> { private static final long serialVersionUID = 1L; }''',
     'android/util/Log.java': '''package android.util;
@@ -53,13 +85,14 @@ public class PackageParser {
 }''',
     'com/android/server/pm/PackageManagerService.java': '''package com.android.server.pm;
 public class PackageManagerService {
-    public final android.util.ArrayMap<String,android.content.pm.PackageParser.Package> mPackages =
-        new android.util.ArrayMap<String,android.content.pm.PackageParser.Package>();
+    public final android.util.ArrayMap<String,Object> mPackages =
+        new android.util.ArrayMap<String,Object>();
     public int reads, failRead;
     public android.content.pm.ApplicationInfo getApplicationInfo(String name, int flags, int user) {
         if (++reads == failRead) throw new IllegalStateException("test read failure");
-        android.content.pm.PackageParser.Package pkg = mPackages.get(name);
-        if (pkg == null) return null;
+        Object raw = mPackages.get(name);
+        if (!(raw instanceof android.content.pm.PackageParser.Package)) return null;
+        android.content.pm.PackageParser.Package pkg = (android.content.pm.PackageParser.Package) raw;
         android.content.pm.ApplicationInfo info = new android.content.pm.ApplicationInfo();
         info.packageName = pkg.packageName;
         info.metaData = pkg.mAppMetaData == null ? null : new android.os.Bundle(pkg.mAppMetaData);
@@ -99,6 +132,85 @@ public class CapabilityHarness {
     }
     public static void main(String[] args) throws Exception {
         String scenario = args[0];
+        if (scenario.equals("firmware")) {
+            Class<?> protocol = Class.forName("org.vdpico.capability.CapabilityProtocol");
+            Method verified = protocol.getDeclaredMethod("isVerifiedFirmware", int.class, String.class);
+            Method eligible = protocol.getDeclaredMethod("isEligibleFirmware", int.class, String.class);
+            verified.setAccessible(true);
+            eligible.setAccessible(true);
+            String verifiedFp = "Pico/Phoenix/PICOA8110:10/5.13.7/smartcm.1761755159:user/dev-keys";
+            check(Boolean.TRUE.equals(verified.invoke(null, 29, verifiedFp)), "rejected verified 5.13.7");
+            check(Boolean.TRUE.equals(eligible.invoke(null, 29, verifiedFp)), "verified build not eligible");
+            String[] eligibleOnly = {
+                "Pico/Phoenix_G/PICOA8110:10/5.13.3/smartcm.1750000000:user/release-keys",
+                "Pico/Phoenix/PICOA8110:10/5.9.2/smartcm.1700000000:user/release-keys",
+                "Pico/PICO4/A8110:10/5.12.0/smartcm.1720000000:user/release-keys",
+            };
+            for (String fp : eligibleOnly) {
+                check(Boolean.FALSE.equals(verified.invoke(null, 29, fp)), "unverified build treated as verified: " + fp);
+                check(Boolean.TRUE.equals(eligible.invoke(null, 29, fp)), "rejected PICO 4/4 Pro Android 10 firmware: " + fp);
+                check(Boolean.FALSE.equals(eligible.invoke(null, 34, fp)), "accepted non-API-29 firmware: " + fp);
+            }
+            for (String fp : new String[] {
+                null, "", "Oculus/hollywood/hollywood:10/...", "PicoDevice/x",
+                "pico/Neo3/PICOA7H10:10/5.11.0/smartcm.1710000000:user/release-keys"
+            }) {
+                check(Boolean.FALSE.equals(eligible.invoke(null, 29, fp)), "accepted ineligible firmware: " + fp);
+            }
+            System.out.println("PASS firmware");
+            return;
+        }
+        if (scenario.equals("client-unsupported")) {
+            Class<?> client = Class.forName("org.vdpico.capability.CapabilityClient");
+            Method parse = client.getDeclaredMethod("parseResponse", String.class, int.class, String.class);
+            parse.setAccessible(true);
+            Object st = parse.invoke(null, "status", 123, "VDC1 123 1 unsupported unobserved 0 error");
+            check(((Integer) field(st, "exit")).intValue() == 2, "status unsupported must exit 2");
+            Object en = parse.invoke(null, "enable", 123, "VDC1 123 1 unsupported unobserved 0 error");
+            check(((Integer) field(en, "exit")).intValue() == 2, "enable unsupported must exit 2");
+            Object dis = parse.invoke(null, "disable", 123, "VDC1 123 0 unsupported unobserved 0 ok");
+            check(((Integer) field(dis, "exit")).intValue() == 0, "disable unsupported must exit 0");
+            System.out.println("PASS client-unsupported");
+            return;
+        }
+        if (scenario.equals("unsupported-layout")) {
+            android.os.ServiceManager.current = new Object();
+            Object engine = NEW.newInstance(true);
+            command(engine, "status", "unsupported");
+            command(engine, "enable", "unsupported");
+            Object disabled = command(engine, "disable", "unsupported");
+            Method line = disabled.getClass().getDeclaredMethod("line", boolean.class);
+            line.setAccessible(true);
+            check(((String) line.invoke(disabled, true)).endsWith(" unsupported unobserved 0 ok\n"),
+                "disable on unsupported layout should acknowledge ok");
+            Method monitor = ENGINE.getDeclaredMethod("monitorLoop");
+            monitor.setAccessible(true);
+            monitor.invoke(engine); // Must return immediately instead of spinning every second.
+            System.out.println("PASS unsupported-layout");
+            return;
+        }
+        if (scenario.equals("transient-bind")) {
+            PackageManagerService pms = new PackageManagerService();
+            android.os.ServiceManager.current = pms;
+            Package target = pkg(new Bundle());
+            pms.mPackages.put(TARGET, target);
+            android.os.ServiceManager.failNextCheck = true;
+            Object engine = NEW.newInstance(true);
+            command(engine, "status", "error"); // Transient failure must NOT latch unsupported.
+            command(engine, "status", "applied"); // Next attempt recovers cleanly.
+            System.out.println("PASS transient-bind");
+            return;
+        }
+        if (scenario.equals("bad-package-object")) {
+            PackageManagerService pms = new PackageManagerService();
+            android.os.ServiceManager.current = pms;
+            pms.mPackages.put(TARGET, new Object());
+            Object engine = NEW.newInstance(true);
+            command(engine, "status", "unsupported");
+            command(engine, "enable", "unsupported");
+            System.out.println("PASS bad-package-object");
+            return;
+        }
         PackageManagerService pms = new PackageManagerService(); android.os.ServiceManager.current = pms;
         Bundle baseline = scenario.equals("null") ? null : new Bundle();
         if (scenario.equals("string")) baseline.putString(KEY, "1");
@@ -177,7 +289,7 @@ class CapabilityOverlayTests(unittest.TestCase):
             path.write_text(text, encoding='utf-8')
             sources.append(path)
         production = ROOT / 'coldstart/java/org/vdpico/capability'
-        sources += [production / name for name in ['CapabilityProtocol.java', 'CapabilityServer.java']]
+        sources += [production / name for name in ['CapabilityProtocol.java', 'CapabilityServer.java', 'CapabilityClient.java']]
         result = subprocess.run([JAVAC, '-J-Dfile.encoding=UTF-8', '-encoding', 'UTF-8',
                                  '-source', '8', '-target', '8', '-Xlint:all,-options,-deprecation', '-Werror',
                                  '-classpath', str(android), '-d', str(cls.classes), *map(str, sources)],
@@ -201,6 +313,11 @@ class CapabilityOverlayTests(unittest.TestCase):
     def test_wait_for_package_service_before_modifying(self): self.run_scenario('waiting')
     def test_disabled_helper_does_not_modify_metadata(self): self.run_scenario('disabled')
     def test_failed_readback_compensates_the_declaration(self): self.run_scenario('read-failure')
+    def test_supports_pico_android_10_builds_and_rejects_others(self): self.run_scenario('firmware')
+    def test_client_handles_unsupported_phase(self): self.run_scenario('client-unsupported')
+    def test_incompatible_pms_layout_latches_unsupported_and_stops_monitor(self): self.run_scenario('unsupported-layout')
+    def test_transient_bind_error_retries_and_recovers(self): self.run_scenario('transient-bind')
+    def test_incompatible_package_object_latches_unsupported(self): self.run_scenario('bad-package-object')
 
 
 class CapabilityIntegrationTests(unittest.TestCase):

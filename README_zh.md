@@ -40,7 +40,7 @@ VD-PicoEnhance 是一个 Magisk/Zygisk 模块，在运行时为官方原版 `Vir
 
 - **SteamVR 显示 PICO 手柄电量**：借助 VD 原有数据字段回传电量，通过本机修补的 PC 端 OpenVR 驱动发布到 SteamVR。
 - **中文界面**：自动跟随头显系统语言，中文系统下自动汉化 VD 控制面板与 SteamVR 性能面板，同时保留游戏名、文件路径、时间、实时数值和单位原文。
-- **手势模式直接启动 VD**：在 PICO OS 5.13.7 上，向系统内存中的包元数据声明 VD 支持手追，让你在系统手势模式下可以直接打开 VD。
+- **手势模式直接启动 VD**：向系统内存中的包元数据声明 VD 支持手追，让你在系统手势模式下可以直接打开 VD。在已验证的 PICO OS 5.13.7 上默认启用；其他 PICO 4 / 4 Pro Android 10 固件可通过 `coldstart.sh enable` 手动开启。
 - **系统手势屏蔽** *(实验性，默认关闭)*：在 VD 的 **输入 → 屏蔽系统手势** 提供运行时开关，阻止 VD 聚焦时误触 PICO 的重定位或 Dock 手势。
 
 ## 使用要求
@@ -48,25 +48,25 @@ VD-PicoEnhance 是一个 Magisk/Zygisk 模块，在运行时为官方原版 `Vir
 | 组件 | 要求 |
 |---|---|
 | 头显 | **PICO 4** 或 **PICO 4 Pro**（`arm64-v8a`）；眼动指针修正需要眼追硬件 |
-| Root | Magisk ≥ 27000 并开启 **Zygisk**（API v5），或独立 Zygisk 实现（如 ReZygisk / NeoZygisk） |
+| Root | Magisk ≥ 27000 并开启 **Zygisk**（API v5），或 KernelSU / APatch 搭配独立 Zygisk（如 ReZygisk / NeoZygisk） |
 | Virtual Desktop（头显） | 官方原版 `VirtualDesktop.Android` **1.34.22.0** 或 **1.34.25.0** |
 | PC（安装与日常使用） | Windows x64、Virtual Desktop Streamer **1.34.22.0** 或 **1.34.25.0**、SteamVR、`adb`（Android platform-tools） |
-| 手势模式启动 | PICO OS 5.13.7（`Pico/Phoenix/PICOA8110:10/5.13.7/smartcm.1761755159:user/dev-keys`） |
+| 手势模式启动 | PICO 4 / 4 Pro Android 10 固件（已在 PICO OS 5.13.7 上验证并默认启用；其他 PICO 4 / 4 Pro Android 10 版本可用 `coldstart.sh enable` 试用） |
 
 ## 快速开始
 
 1. 从 [Releases](https://github.com/WolalaQAQ/VD-PicoEnhance/releases/latest) 下载 `VD-PicoEnhance-v<版本号>.zip`，完整解压到 PC 上的任意目录。
-2. 退出 **Virtual Desktop** 和 **SteamVR**，通过 USB 或已授权的无线 ADB 连接头显（确保已在 Magisk 中授予 shell root 权限）。
+2. 退出 **Virtual Desktop** 和 **SteamVR**，通过 USB 或已授权的无线 ADB 连接头显（确保已在 root 管理器中授予 shell root 权限）。
 3. 在运行 SteamVR 的同一 Windows 账户下，于解压目录打开普通 PowerShell 并运行：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install-vd-picoenhance.ps1
 ```
 
-安装器会就地修补 PC 上的 VD OpenVR 驱动（仅在写入 PC 文件时请求管理员确认）、刷入头显 Magisk 模块、自动放置缺失的手部网格，并重启一次头显。全部文件均来自解压后的整合包，脚本不会联网下载任何内容。
+安装器会自动从 SteamVR 配置或常见安装目录查找 Virtual Desktop Streamer，就地修补 PC 上的 VD OpenVR 驱动（仅在写入 PC 文件时请求管理员确认）、刷入头显模块（支持 Magisk、KernelSU 和 APatch）、自动放置缺失的手部网格，并重启一次头显。全部文件均来自解压后的整合包，脚本不会联网下载任何内容。
 
 > [!TIP]
-> 常用参数：`adb` 不在 `PATH` 时加 `-Adb 'C:\path\to\adb.exe'`；连接多台设备时加 `-Serial <设备>`；非标准 Streamer 路径加 `-DriverPath <驱动 DLL 完整路径>`；手动重启加 `-NoReboot`。详细安装、日常操作和升级说明见 [docs/PC-SETUP_zh.md](docs/PC-SETUP_zh.md)。
+> 常用参数：仅安装头显功能（不装 PC 手柄电量补丁，例如 Streamer 在另一台电脑或版本尚未适配）加 `-HeadsetOnly`；`adb` 不在 `PATH` 时加 `-Adb 'C:\path\to\adb.exe'`；连接多台设备时加 `-Serial <设备>`；手动指定 Streamer 路径加 `-DriverPath <驱动 DLL 完整路径>`；手动重启加 `-NoReboot`。详细安装、日常操作和升级说明见 [docs/PC-SETUP_zh.md](docs/PC-SETUP_zh.md)。
 
 头显重启完成后，正常启动 Virtual Desktop 和 SteamVR 即可。升级时使用新版整合包运行同一条命令。
 
@@ -88,7 +88,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-vd-picoenhance.ps1
 
 ### 中文界面
 
-汉化在 VD 启动时读取系统语言并自动切换。更改头显系统语言后，重启 VD 即可生效。
+汉化在 VD 启动时读取系统语言并自动切换。更改头显系统语言后，重启 VD 即可生效。如果希望在中文系统上保留 Virtual Desktop 原版英文界面，在 `/data/data/VirtualDesktop.Android/vdhs/hand_gesture.txt` 中写入 `ui_localize = 0` 并重启 VD 即可。
 
 ### VD 1.34.25.0 中的自动隐藏手部
 
@@ -99,7 +99,7 @@ Virtual Desktop 1.34.25.0 启用了原生的自动隐藏手部计时器。如果
 - **SteamVR 中的裸手捏合（扳机）**：在 VD 1.34.22.0 及早期 1.34.25.0（`10722`）中，按食指弯曲估算的扳机值在张手时约为 `0.27` 且需达到 `1.0` 才触发数字 click，可能导致捏合无法切换 SteamVR 主手。VD 1.34.25.0（`10728`）已改为直接使用食指捏合强度和 `IndexPinching`，跟随模块的 `pinch_on_cm`、`pinch_off_cm` 与 `pinch_full_cm` 阈值。
 - **转头时眼动指针轻微漂移**：快速转动头部时仍可能出现轻微指针偏移。
 - **长时间使用后手部闪烁并消失**：OpenXR runtime 或 SteamVR 偶尔会让手部关节长时间冻结，重启 SteamVR 即可恢复。
-- **手势模式下启动 VD 仍提示“不支持手势”**：确认头显固件指纹为已支持的 PICO OS 5.13.7，且启动助手处于启用状态（见下方[手势模式启动 CLI](#进阶选项)）。
+- **手势模式下启动 VD 仍提示“不支持手势”**：确认头显运行 PICO 4 / 4 Pro Android 10 固件，且启动助手处于启用状态（PICO OS 5.13.7 默认启用；其他 PICO 4 / 4 Pro Android 10 版本或卸载重装后需执行 `coldstart.sh enable`，见下方[手势模式启动 CLI](#进阶选项)）。
 - **VD Streamer 自动更新后手柄电量消失**：Streamer 更新会覆盖修补过的 PC 驱动。退出 SteamVR，使用适配新版本的整合包重新运行 `install-vd-picoenhance.ps1` 即可。
 - **Android VD 版本更新**：兼容层依赖版本相关的内部命名，未适配的新版 VD 可能导致模块暂时失效。
 - **待做 — USB 有线串流**：VD 1.34.22+ 支持通过 USB NCM 有线串流，但 PICO 默认未向应用开放这条链路。后续计划在头显侧拉起 USB 网络接口并在真机验证后决定是否纳入正式功能。
@@ -131,17 +131,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-vd-picoenhance.ps1
 
 | 键名 | 默认值 | 说明 |
 |---|---|---|
+| `ui_localize` | `1` | 中文系统下自动切换 VD 为简体中文界面（`0` 保留原版英文界面） |
 | `pt_hole` | `1` | 在 SteamVR 画面上绘制零拷贝手部透视孔（`0` 为关闭） |
 | `pt_follow_settings` | `1` | 仅在满足 VD 自身 `VRPassthroughHands` 条件时开孔 |
-| `pt_bg_fix` | `1` | 未绘制手部开孔时恢复背景透视状态 |
+| `pt_bg_fix` | `1` | 手部透视层暂停或销毁后重新启用背景透视 |
 | `pt_split` | `1` | 在 VD 内为左右手分别创建 projected 层，确保双手同时可见 |
-| `pt_disc_r` / `pt_margin_px` / `pt_flip_y` / `pt_max_age_ms` | `0.1` / `0` / `0` / `100` | 透视圆盘半径（米）、额外像素边距、Y 轴翻转、手部数据最大有效期 |
+| `pt_disc_r` / `pt_margin_px` / `pt_flip_y` / `pt_max_age_ms` | `0.1` / `8` / `1` / `300` | 透视圆盘半径（米）、额外像素边距、Y 轴翻转、手部数据最大有效期 |
 | `hj_freeze_ms` | `300` | 关节静止超过该毫秒数后标记手部不活跃（`0` 为关闭） |
 | `gaze_vd_fix` / `gaze_filter` | `1` / `1` | 界面指针的头部姿态补偿与 One-Euro 平滑（串流眼动始终透传） |
-| `gaze_beta` / `gaze_mincutoff` / `gaze_jump_deg` / `gaze_hold_ms` | `0.01` / `1.0` / `8` / `120` | One-Euro 滤波参数、注视跳变阈值、无效样本保持时间 |
-| `aim_runtime` / `aim_shoulder` / `aim_smooth` / `aim_pitch_deg` | `1` / `1` / `0.2` / `0` | 优先使用 runtime 有效 aim；肩到食指射线、平滑系数、俯仰偏移 |
+| `gaze_beta` / `gaze_mincutoff` / `gaze_jump_deg` / `gaze_hold_ms` | `0.5` / `1.0` / `25` / `150` | One-Euro 滤波参数、注视跳变阈值、无效样本保持时间 |
+| `aim_runtime` / `aim_shoulder` / `aim_smooth` / `aim_pitch_deg` | `1` / `1` / `0.5` / `0` | 优先使用 runtime 有效 aim；肩到食指射线、平滑系数、俯仰偏移 |
 | `pinch_on_cm` / `pinch_off_cm` / `pinch_full_cm` | `0.4` / `0.8` / `3.0` | 指尖间距阈值（须满足 `0 <= on < off <= full`），非法组合会回退默认值 |
-| `menu_pinch_cm` / `menu_hold_ms` / `menu_cooldown_ms` | `0.6` / `500` / `300` | 掌心菜单手势捏合距离、按住时长和冷却时间 |
+| `menu_pinch_cm` / `menu_hold_ms` / `menu_cooldown_ms` | `0.6` / `400` / `700` | 掌心菜单手势捏合距离、按住时长和冷却时间 |
 | `gaze_log` / `pt_alpha_only` / `pt_style` | `0` | 诊断调试开关，日常保持 `0` |
 
 </details>
@@ -154,20 +155,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-vd-picoenhance.ps1
 以 root 在头显上查询或开关 `system_server` 包元数据助手：
 
 ```sh
-sh /data/adb/modules/vdhs_zygisk/coldstart.sh status   # 正常应显示 applied 或 native、int1、ok
-sh /data/adb/modules/vdhs_zygisk/coldstart.sh query    # 正常应显示 metadata-query int1 ok
+sh /data/adb/modules/vdhs_zygisk/coldstart.sh status   # 启用时应显示 applied 或 native、int1、ok（未默认启用的固件上显示 disabled）
+sh /data/adb/modules/vdhs_zygisk/coldstart.sh query    # 启用时应显示 metadata-query int1 ok
 sh /data/adb/modules/vdhs_zygisk/coldstart.sh disable  # 恢复原有元数据并保存停用选择
-sh /data/adb/modules/vdhs_zygisk/coldstart.sh enable   # 重新启用
+sh /data/adb/modules/vdhs_zygisk/coldstart.sh enable   # 启用或重新启用
 ```
 
-升级模块时会保留你保存的启停选择。
+升级模块时会保留你保存的启停选择。卸载模块时也会保存停用状态，若之后重新安装并希望恢复手势模式启动，运行一次 `coldstart.sh enable` 即可。
 
 </details>
 
 <details>
 <summary><strong>自定义或关闭中文界面（<code>ui_zh.txt</code>）</strong></summary>
 
-以 root 编辑 `/data/adb/modules/vdhs_zygisk/payload/ui_zh.txt` 后重启 VD。每行格式为 `英文<TAB>中文`，字面量 `\n` 表示换行。删除该文件并重启 VD 即可关闭汉化。
+以 root 编辑 `/data/adb/modules/vdhs_zygisk/payload/ui_zh.txt` 后重启 VD。每行格式为 `英文<TAB>中文`，字面量 `\n` 表示换行。若想不改模块目录就关闭汉化，在 `/data/data/VirtualDesktop.Android/vdhs/hand_gesture.txt` 中写入 `ui_localize = 0` 并重启 VD 即可。
 
 </details>
 
@@ -177,7 +178,7 @@ sh /data/adb/modules/vdhs_zygisk/coldstart.sh enable   # 重新启用
 模块首次启动 VD 时会自动把内置的 `hand_mesh_fb.bin` 安装到 `/data/data/VirtualDesktop.Android/vdhs/hand_mesh_fb.bin`，并保留已有网格文件。
 
 - 通过安装器替换：运行 `install-vd-picoenhance.ps1` 时传入 `-MeshPath <文件路径>`。
-- 从自己头显的 `XRShell.apk` 离线生成（需要 Python 3 和 NumPy）：
+- 使用源码仓库中的脚本从自己头显的 `XRShell.apk` 离线生成（需要 Python 3 和 NumPy）：
 
 ```sh
 python tools/mesh/xrshell_mesh.py blob --apk /path/to/XRShell.apk --out out
@@ -256,7 +257,7 @@ pwsh -File tools/pack-release.ps1
 
 ## 安全与隐私
 
-- **Root 与运行时注入**：模块需要 root，会向 `VirtualDesktop.Android`、`com.picoxr.xrshell`（手势接收端）以及 PICO OS 5.13.7 的 `system_server`（仅处理 VD 元数据）注入代码。请只在自己的设备上安装自行构建或信任的版本。Shell 接收端与启动助手均不注入 OpenXR runtime 服务，也不修改全局手追开关。
+- **Root 与运行时注入**：模块需要 root，会向 `VirtualDesktop.Android`、`com.picoxr.xrshell`（手势接收端）以及 PICO Android 10 固件的 `system_server`（仅处理 VD 元数据）注入代码。请只在自己的设备上安装自行构建或信任的版本。Shell 接收端与启动助手均不注入 OpenXR runtime 服务，也不修改全局手追开关。
 - **原版 APK 与本机补丁**：官方 Android APK、清单和签名保持原样。PC 电量补丁在你的电脑上就地修补 `driver_VirtualDesktop.dll`，并在同目录保留精确原件备份。
 - **干净仓库**：除 Release 整合包附带的手部网格 blob 外（见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)），本仓库不包含任何 Virtual Desktop、Xenko、Mono 或 PICO 二进制与源码。
 - **反馈问题**：提交 Issue 时请附带头显型号、PICO OS 版本、Virtual Desktop 版本和脱敏后的日志片段，勿上传设备序列号或密钥。

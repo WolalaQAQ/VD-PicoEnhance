@@ -51,13 +51,8 @@ namespace VdHsMod
         /// <summary>Payload directory, derived from this assembly's own path.</summary>
         private static string FlagPath()
         {
-            try
-            {
-                var loc = typeof(GestureToggle).Assembly.Location;
-                if (string.IsNullOrEmpty(loc)) return null;
-                return Path.Combine(Path.GetDirectoryName(loc), "system_gestures.txt");
-            }
-            catch { return null; }
+            var dir = PayloadConfig.PayloadDir();
+            return string.IsNullOrEmpty(dir) ? null : Path.Combine(dir, "system_gestures.txt");
         }
 
         private static void Poll()
@@ -93,16 +88,24 @@ namespace VdHsMod
 
         private static void Mirror()
         {
-            if (_checkBox == null) return;
             var game = FindGame();
             if (game == null) return;
             object val = null;
+            Exception gestureEx = null;
+            Exception limitsEx = null;
             Dispatch(game, () =>
             {
-                Install(game);
-                val = Get(_checkBox, "IsChecked");
-                StreamingLimits.Tick(game);
+                try
+                {
+                    Install(game);
+                    if (_checkBox != null) val = Get(_checkBox, "IsChecked");
+                }
+                catch (Exception ex) { gestureEx = ex; }
+                try { StreamingLimits.Tick(game); }
+                catch (Exception ex) { limitsEx = ex; }
             });
+            if (gestureEx != null) ModLog.Error("GestureToggle mirror UI: " + gestureEx.Message);
+            if (limitsEx != null) ModLog.Error("StreamingLimits tick: " + limitsEx.Message);
             if (!(val is bool)) return;
             int on = (bool)val ? 1 : 0;
             if (on == _lastWritten) return;
@@ -119,7 +122,17 @@ namespace VdHsMod
             var game = FindGame();
             if (game == null) return false;
             bool added = false;
-            Dispatch(game, () => added = Install(game));
+            Exception gestureEx = null;
+            Exception limitsEx = null;
+            Dispatch(game, () =>
+            {
+                try { added = Install(game); }
+                catch (Exception ex) { gestureEx = ex; }
+                try { StreamingLimits.Tick(game); }
+                catch (Exception ex) { limitsEx = ex; }
+            });
+            if (gestureEx != null) ModLog.Error("GestureToggle install UI: " + gestureEx.Message);
+            if (limitsEx != null) ModLog.Error("StreamingLimits tick: " + limitsEx.Message);
             return added;
         }
 

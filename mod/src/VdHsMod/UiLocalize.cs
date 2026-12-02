@@ -369,9 +369,14 @@ namespace VdHsMod
         {
             if (language == null || !(language.Equals("zh", StringComparison.OrdinalIgnoreCase) ||
                 language.StartsWith("zh-", StringComparison.OrdinalIgnoreCase))) return null;
+            if (!PayloadConfig.ReadBoolOption("hand_gesture.txt", "ui_localize", true))
+            {
+                ModLog.Info("ui_zh: disabled by hand_gesture.txt (ui_localize=0)");
+                return null;
+            }
             var path = Path.Combine(PayloadDir(), "ui_zh.txt");
             if (!File.Exists(path)) return null;
-            var text = ReadAllText(path);
+            var text = PayloadConfig.ReadAllText(path);
             if (text == null) return null;
             var table = new Dictionary<string, string>();
             foreach (var raw in text.Split('\n'))
@@ -385,40 +390,9 @@ namespace VdHsMod
             return table;
         }
 
-        // Keep the existing trimmed-runtime file-reading paths.
-        private static string ReadAllText(string path)
-        {
-            try { return File.ReadAllText(path); }
-            catch (Exception ex) { ModLog.Info("ui_zh: File.ReadAllText unavailable (" + ex.Message + ")"); }
-            try
-            {
-                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                using (var reader = new StreamReader(fs)) return reader.ReadToEnd();
-            }
-            catch (Exception ex) { ModLog.Info("ui_zh: StreamReader unavailable (" + ex.Message + ")"); }
-            try
-            {
-                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                {
-                    var buffer = new byte[fs.Length];
-                    int read = 0;
-                    while (read < buffer.Length)
-                    {
-                        int n = fs.Read(buffer, read, buffer.Length - read);
-                        if (n <= 0) break;
-                        read += n;
-                    }
-                    return System.Text.Encoding.UTF8.GetString(buffer, 0, read);
-                }
-            }
-            catch (Exception ex) { ModLog.Error("ui_zh: FileStream unavailable (" + ex.Message + ")"); }
-            return null;
-        }
-
         private static string PayloadDir()
         {
-            var loc = typeof(UiLocalize).Assembly.Location;
-            return string.IsNullOrEmpty(loc) ? "/data/local/tmp" : Path.GetDirectoryName(loc);
+            return PayloadConfig.PayloadDir() ?? "/data/local/tmp";
         }
     }
 }

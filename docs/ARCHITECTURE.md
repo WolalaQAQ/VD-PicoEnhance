@@ -17,7 +17,7 @@ flowchart LR
         LIB["VirtualDesktop.Android<br/>libvdhs.so (ShadowHook)"]
         MOD["VdHsMod.dll<br/>netstandard2.0 · reflection-only"]
         SH["com.picoxr.xrshell<br/>libvdhs_shell.so (gesture hook)"]
-        CS["system_server (OS 5.13.7)<br/>coldstart DEX (handtracking=1)"]
+        CS["system_server (PICO Android 10)<br/>coldstart DEX (handtracking=1)"]
 
         Z -->|"stage payload"| LIB
         LIB --> MOD
@@ -55,7 +55,7 @@ In full mode (`2`), the injector holds only the payload descriptor when `com.pic
 
 - During `preServerSpecialize`, the injector verifies full mode and queries the root Zygisk companion for the saved choice (`missing`, `off`, `on`, or `error`), avoiding direct traversal of root-private directories inside `system_server`.
 - The server boot thread launches a native worker and returns immediately. After `sys.boot_completed=1`, the worker attaches to the VM and loads the helper DEX via `InMemoryDexClassLoader`. No VD, OpenXR, or Mono payload is loaded into `system_server`.
-- Restricted strictly to Android 10 (API 29) and exact fingerprint `Pico/Phoenix/PICOA8110:10/5.13.7/smartcm.1761755159:user/dev-keys`.
+- Eligible on PICO 4 / 4 Pro Android 10 firmware (API 29, checked via JNI `Build.VERSION.SDK_INT` / `Build.FINGERPRINT` before loading the DEX). Default-on is limited to the verified PICO OS 5.13.7 build; other eligible PICO 4 / 4 Pro Android 10 builds start disabled until explicitly opted in via `coldstart.sh enable`. Runtime `PackageManagerService` field/type mismatches permanently latch `unsupported` without mutating metadata.
 - Copies VD's in-memory `PackageManagerService` metadata `Bundle`, adds integer `handtracking=1`, and confirms readback through `PackageManager`. Disabling restores the original key/type without clobbering unrelated keys; VD package replacements establish a fresh baseline.
 - Managed via a root-only local socket (`vdhs.vd-capability`) and `zygisk/coldstart.sh` (`status`, `query`, `enable`, `disable`). Does not alter global hand-tracking settings.
 

@@ -190,6 +190,10 @@ class ManagedUiTests(unittest.TestCase):
     def test_streaming_unlock_defaults_leave_selections_and_disk_unchanged(self):
         self.run_command(self.assembly, 'limits-default')
 
+    def test_streaming_unlock_runs_even_if_gesture_toggle_anchor_is_missing(self):
+        self.run_command(self.assembly, 'decoupled-limits')
+        self.assertNotIn('File.Replace(', (ROOT / 'mod/src/VdHsMod/StreamingLimits.cs').read_text(encoding='utf-8'))
+
     def test_streaming_unlock_invalid_saved_values_do_not_change_selection(self):
         self.run_command(self.assembly, 'limits-invalid')
 

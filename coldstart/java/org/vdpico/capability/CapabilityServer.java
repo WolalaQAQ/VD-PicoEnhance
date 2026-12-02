@@ -34,8 +34,8 @@ public final class CapabilityServer {
     /** Called by the attached native worker after boot completion, not SystemServer's main. */
     public static void start(boolean enabled) {
         try {
-            if (Process.myUid() != 1000 || Build.VERSION.SDK_INT != 29
-                    || !CapabilityProtocol.FINGERPRINT.equals(Build.FINGERPRINT)) {
+            if (Process.myUid() != 1000
+                    || !CapabilityProtocol.isEligibleFirmware(Build.VERSION.SDK_INT, Build.FINGERPRINT)) {
                 log("startup rejected: process or firmware mismatch", null);
                 return;
             }
@@ -88,9 +88,7 @@ public final class CapabilityServer {
         }
 
         boolean successful() {
-            return ("disabled".equals(phase) && !"unobserved".equals(actual))
-                    || (("applied".equals(phase) || "native".equals(phase))
-                    && requested && "int1".equals(actual));
+            return CapabilityProtocol.isSuccessfulPhase(requested, phase, actual);
         }
 
         String line(boolean validCommand) {
@@ -98,6 +96,12 @@ public final class CapabilityServer {
                     + " " + phase + " " + actual + " " + generation + " "
                     + (validCommand && successful() ? "ok" : "error") + "\n";
         }
+    }
+
+    private static final class IncompatibleLayoutException extends Exception {
+        private static final long serialVersionUID = 1L;
+        IncompatibleLayoutException(String message) { super(message); }
+        IncompatibleLayoutException(String message, Throwable cause) { super(message, cause); }
     }
 
     /** A key-only observation made under PMS.mPackages; not a whole-Bundle baseline. */
@@ -141,6 +145,7 @@ public final class CapabilityServer {
         // Sticky for this Package incarnation: neither a timer nor enable clears a conflict.
         private boolean conflict;
         private boolean failed;
+        private boolean unsupported;
         private Sample pendingRestore;
         private Bundle pendingRestoreKey;
 
@@ -161,7 +166,9 @@ public final class CapabilityServer {
         void monitorLoop() {
             for (;;) {
                 try {
-                    command("status");
+                    if ("unsupported".equals(command("status").phase)) {
+                        return;
+                    }
                     wake.tryAcquire(1, TimeUnit.SECONDS);
                     wakeQueued.set(false);
                 } catch (Throwable error) {
@@ -204,14 +211,33 @@ public final class CapabilityServer {
 
         private void reconcile(boolean explicitDisable) throws Exception {
             actual = "unobserved";
-            if (!bindPackageService()) {
-                phase = "waiting";
+            if (unsupported) {
+                phase = "unsupported";
+                return;
+            }
+            try {
+                if (!bindPackageService()) {
+                    phase = "waiting";
+                    return;
+                }
+            } catch (IncompatibleLayoutException error) {
+                unsupported = true;
+                phase = "unsupported";
+                log("incompatible PMS layout; helper disabled for this boot", error);
                 return;
             }
             registerObserver();
             // Bound retries when an update races the unlocked normal getter.
             for (int attempt = 0; attempt < 3; ++attempt) {
-                Sample sample = sample();
+                Sample sample;
+                try {
+                    sample = sample();
+                } catch (IncompatibleLayoutException error) {
+                    unsupported = true;
+                    phase = "unsupported";
+                    log("incompatible PMS package object; helper disabled for this boot", error);
+                    return;
+                }
                 if (pendingRestore == null && ownedPackage != null && (ownedPackage != sample.pkg
                         || sample.metadata != ownedBundle
                         || !CapabilityProtocol.isIntOne(sample.key))) {
@@ -323,7 +349,7 @@ public final class CapabilityServer {
             if (pkg != null && (!"android.content.pm.PackageParser$Package"
                     .equals(pkg.getClass().getName())
                     || !CapabilityProtocol.TARGET.equals(packageNameField.get(pkg)))) {
-                throw new IllegalStateException("Unexpected package object");
+                throw new IncompatibleLayoutException("Unexpected package object");
             }
         }
 
@@ -371,26 +397,38 @@ public final class CapabilityServer {
             Object local = binder.queryLocalInterface(CapabilityProtocol.DESCRIPTOR);
             if (local == null || !"com.android.server.pm.PackageManagerService"
                     .equals(local.getClass().getName())) {
-                throw new IllegalStateException("Package service is not local PMS");
+                throw new IncompatibleLayoutException("Package service is not local PMS");
             }
-            Field mapField = local.getClass().getDeclaredField("mPackages");
-            mapField.setAccessible(true);
-            Object map = mapField.get(local);
-            if (!(map instanceof Map) || !"android.util.ArrayMap".equals(map.getClass().getName())) {
-                throw new IllegalStateException("Unexpected PMS lock/map");
+            Field mapField;
+            Object map;
+            Class<?> pkgClass;
+            Field data;
+            Field name;
+            Method read;
+            try {
+                mapField = local.getClass().getDeclaredField("mPackages");
+                mapField.setAccessible(true);
+                map = mapField.get(local);
+                if (!(map instanceof Map) || !"android.util.ArrayMap".equals(map.getClass().getName())) {
+                    throw new IncompatibleLayoutException("Unexpected PMS lock/map");
+                }
+                pkgClass = Class.forName("android.content.pm.PackageParser$Package",
+                        false, local.getClass().getClassLoader());
+                data = pkgClass.getField("mAppMetaData");
+                name = pkgClass.getField("packageName");
+                if (data.getType() != Bundle.class || name.getType() != String.class) {
+                    throw new IncompatibleLayoutException("Unexpected PMS field types");
+                }
+                data.setAccessible(true);
+                name.setAccessible(true);
+                read = local.getClass().getMethod("getApplicationInfo",
+                        String.class, int.class, int.class);
+                read.setAccessible(true);
+            } catch (IncompatibleLayoutException error) {
+                throw error;
+            } catch (NoSuchFieldException | NoSuchMethodException | ClassNotFoundException error) {
+                throw new IncompatibleLayoutException("Missing expected PMS members", error);
             }
-            Class<?> pkgClass = Class.forName("android.content.pm.PackageParser$Package",
-                    false, local.getClass().getClassLoader());
-            Field data = pkgClass.getField("mAppMetaData");
-            Field name = pkgClass.getField("packageName");
-            if (data.getType() != Bundle.class || name.getType() != String.class) {
-                throw new IllegalStateException("Unexpected PMS field types");
-            }
-            data.setAccessible(true);
-            name.setAccessible(true);
-            Method read = local.getClass().getMethod("getApplicationInfo",
-                    String.class, int.class, int.class);
-            read.setAccessible(true);
             // Publish bindings only after every necessary member was resolved.
             packages = (Map<?, ?>) map;
             getter = read;

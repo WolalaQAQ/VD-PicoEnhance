@@ -525,9 +525,15 @@ static void gesture_config_load(void) {
             { "pt_follow_settings", &G.pt_follow_settings }, { "gaze_vd_fix", &G.gaze_vd_fix },
         };
         char line[256];
+        int first_line = 1;
         while (fgets(line, sizeof line, f)) {
+            const char* p = line;
+            if (first_line) {
+                first_line = 0;
+                if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF) p += 3;
+            }
             char k[64]; float v;
-            if (line[0] == '#' || sscanf(line, " %63[a-z_] = %f", k, &v) != 2) continue;
+            if (p[0] == '#' || sscanf(p, " %63[a-z_] = %f", k, &v) != 2) continue;
             for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) if (!strcmp(k, keys[i].k)) *keys[i].v = v;
         }
         fclose(f);

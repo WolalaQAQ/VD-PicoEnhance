@@ -40,7 +40,7 @@ VD-PicoEnhance is a Magisk/Zygisk module that adds missing PICO features to the 
 
 - **PICO controller battery in SteamVR**: Reports real PICO controller battery levels to SteamVR through a local patch applied to your PC copy of VD's OpenVR driver.
 - **Chinese UI**: Automatically switches VD's control panel and SteamVR performance overlay to Simplified Chinese when the headset language is Chinese, while keeping game/file names, paths, clocks, and telemetry intact.
-- **Hand-mode VD startup**: On PICO OS 5.13.7, declares VD as hand-tracking compatible in system memory so you can launch VD directly while in system hand mode.
+- **Hand-mode VD startup**: Declares VD as hand-tracking compatible in system memory so you can launch VD directly while in system hand mode. Enabled by default on verified PICO OS 5.13.7; eligible on other PICO 4 / 4 Pro Android 10 builds via `coldstart.sh enable`.
 - **System gesture suppression** *(experimental, off by default)*: Adds a **Suppress system gestures** toggle under VD's **Input** tab to block accidental PICO recenter/dock gestures while VD is focused.
 
 ## Requirements
@@ -48,25 +48,25 @@ VD-PicoEnhance is a Magisk/Zygisk module that adds missing PICO features to the 
 | Component | Requirement |
 |---|---|
 | Headset | **PICO 4** or **PICO 4 Pro** (`arm64-v8a`); eye-gaze fixes require eye-tracking hardware |
-| Root | Magisk ≥ 27000 with **Zygisk** enabled (API v5), or standalone Zygisk (e.g. ReZygisk / NeoZygisk) |
+| Root | Magisk ≥ 27000 with **Zygisk** enabled (API v5), or KernelSU / APatch with standalone Zygisk (e.g. ReZygisk / NeoZygisk) |
 | Virtual Desktop (Headset) | Official unmodified `VirtualDesktop.Android` **1.34.22.0** or **1.34.25.0** |
 | PC (Install & Daily Use) | Windows x64, Virtual Desktop Streamer **1.34.22.0** or **1.34.25.0**, SteamVR, and `adb` (Android platform-tools) |
-| Hand-Mode Startup | PICO OS 5.13.7 (`Pico/Phoenix/PICOA8110:10/5.13.7/smartcm.1761755159:user/dev-keys`) |
+| Hand-Mode Startup | PICO 4 / 4 Pro Android 10 firmware (default-on on verified PICO OS 5.13.7; opt-in via `coldstart.sh enable` on other PICO 4 / 4 Pro Android 10 builds) |
 
 ## Quick Start
 
 1. Download `VD-PicoEnhance-v<version>.zip` from [Releases](https://github.com/WolalaQAQ/VD-PicoEnhance/releases/latest) and extract the entire archive to a folder on your PC.
-2. Exit **Virtual Desktop** and **SteamVR**, then connect your headset via USB or authorized wireless ADB (with shell root granted in Magisk).
+2. Exit **Virtual Desktop** and **SteamVR**, then connect your headset via USB or authorized wireless ADB (with shell root granted in your root manager).
 3. Open a regular PowerShell window in the extracted folder—using the same Windows account that runs SteamVR—and run:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install-vd-picoenhance.ps1
 ```
 
-The installer patches your local PC copy of VD's OpenVR driver (prompting for administrator approval only for PC file writes), flashes the Magisk module, installs the hand mesh if missing, and reboots the headset once. Everything comes from the extracted folder; nothing is downloaded.
+The installer auto-detects Virtual Desktop Streamer from SteamVR or standard install paths, patches your local PC copy of VD's OpenVR driver (prompting for administrator approval only for PC file writes), flashes the headset module (Magisk, KernelSU, or APatch), installs the hand mesh if missing, and reboots the headset once. Everything comes from the extracted folder; nothing is downloaded.
 
 > [!TIP]
-> Common installer flags: `-Adb 'C:\path\to\adb.exe'` if `adb` is not on `PATH`, `-Serial <id>` when multiple devices are connected, `-DriverPath <dll>` for a nonstandard Streamer path and `-NoReboot` to skip automatic reboot. Full setup, daily use, and upgrade instructions live in [docs/PC-SETUP.md](docs/PC-SETUP.md).
+> Common installer flags: `-HeadsetOnly` to install all headset features without PC controller battery support (for example if Streamer is on another PC or a newer version), `-Adb 'C:\path\to\adb.exe'` if `adb` is not on `PATH`, `-Serial <id>` when multiple devices are connected, `-DriverPath <dll>` for a custom Streamer path, and `-NoReboot` to skip automatic reboot. Full setup, daily use, and upgrade instructions live in [docs/PC-SETUP.md](docs/PC-SETUP.md).
 
 After reboot, launch Virtual Desktop and SteamVR normally. Upgrades use the exact same command from the new release bundle.
 
@@ -88,7 +88,7 @@ Open **Input → Suppress system gestures** inside Virtual Desktop. The switch d
 
 ### Chinese UI
 
-Localization follows the headset's system language automatically when VD launches. Restart VD after changing the system language.
+Localization follows the headset's system language automatically when VD launches. Restart VD after changing the system language. To keep Virtual Desktop's original English UI on a Chinese-locale headset, add `ui_localize = 0` to `/data/data/VirtualDesktop.Android/vdhs/hand_gesture.txt` and restart VD.
 
 ### Hand Visibility in VD 1.34.25.0
 
@@ -99,7 +99,7 @@ Virtual Desktop 1.34.25.0 activates its built-in automatic hand-hiding timer. If
 - **Pinch (trigger) in SteamVR**: In VD 1.34.22.0 and earlier 1.34.25.0 builds (`10722`), the finger-curl trigger rests around `0.27` with an open hand and requires `1.0` for a digital click, so pinching may not switch the SteamVR main hand. VD 1.34.25.0 (`10728`) switches PCVR hand triggers to index-pinch strength and `IndexPinching` directly, following the layer's `pinch_on_cm`, `pinch_off_cm`, and `pinch_full_cm` thresholds.
 - **Eye gaze drifts slightly when turning your head**: Residual head-rotation drift remains under active head movement.
 - **Hands flash and disappear after long use**: The OpenXR runtime or SteamVR occasionally freezes hand joints for an extended period. Restarting SteamVR recovers tracking.
-- **PICO shows "gestures not supported" when launching VD in hand mode**: Verify that your firmware matches the supported PICO OS 5.13.7 fingerprint and that the startup helper is active (see [Hand-mode startup CLI](#advanced-options)).
+- **PICO shows "gestures not supported" when launching VD in hand mode**: Verify that the headset runs PICO 4 / 4 Pro Android 10 firmware and that the startup helper is active (default-on on PICO OS 5.13.7; on other PICO 4 / 4 Pro Android 10 builds or after an uninstall, run `coldstart.sh enable` — see [Hand-mode startup CLI](#advanced-options)).
 - **VD Streamer updated and controller battery disappeared**: A Streamer update overwrites the patched PC driver. Exit SteamVR and re-run `install-vd-picoenhance.ps1` from a release bundle that supports the new Streamer version.
 - **VD Android updates**: Internal method names are version-specific; an untested VD update may disable the compatibility layer until adapted.
 - **Roadmap — USB wired streaming**: VD 1.34.22+ supports USB NCM wired streaming, which PICO does not expose to apps by default. Bringing up a headset USB network interface for VD is under investigation.
@@ -131,17 +131,18 @@ Restart Virtual Desktop after editing. Missing keys keep their built-in defaults
 
 | Key | Default | Description |
 |---|---|---|
+| `ui_localize` | `1` | Switch VD's UI to Simplified Chinese on Chinese system locales (`0` keeps original English UI) |
 | `pt_hole` | `1` | Draw zero-copy hand-passthrough alpha holes in SteamVR (`0` disables) |
 | `pt_follow_settings` | `1` | Draw holes only when VD's own `VRPassthroughHands` condition is active |
-| `pt_bg_fix` | `1` | Restore background passthrough state when no hand hole is drawn |
+| `pt_bg_fix` | `1` | Re-enable background passthrough after a hand layer is paused or destroyed |
 | `pt_split` | `1` | Use one projected layer per hand inside VD so both hands stay visible |
-| `pt_disc_r` / `pt_margin_px` / `pt_flip_y` / `pt_max_age_ms` | `0.1` / `0` / `0` / `100` | Passthrough disc radius (m), extra pixel margin, vertical flip, and max hand-sample age |
+| `pt_disc_r` / `pt_margin_px` / `pt_flip_y` / `pt_max_age_ms` | `0.1` / `8` / `1` / `300` | Passthrough disc radius (m), extra pixel margin, vertical flip, and max hand-sample age |
 | `hj_freeze_ms` | `300` | Mark a hand inactive if joints do not move for this many ms (`0` disables) |
 | `gaze_vd_fix` / `gaze_filter` | `1` / `1` | UI-pointer head-pose compensation and One-Euro smoothing (streaming gaze always passes through) |
-| `gaze_beta` / `gaze_mincutoff` / `gaze_jump_deg` / `gaze_hold_ms` | `0.01` / `1.0` / `8` / `120` | One-Euro filter tuning, fixation jump threshold, and invalid-sample hold time |
-| `aim_runtime` / `aim_shoulder` / `aim_smooth` / `aim_pitch_deg` | `1` / `1` / `0.2` / `0` | Prefer runtime aim when valid; shoulder→index ray, smoothing, and pitch offset |
+| `gaze_beta` / `gaze_mincutoff` / `gaze_jump_deg` / `gaze_hold_ms` | `0.5` / `1.0` / `25` / `150` | One-Euro filter tuning, fixation jump threshold, and invalid-sample hold time |
+| `aim_runtime` / `aim_shoulder` / `aim_smooth` / `aim_pitch_deg` | `1` / `1` / `0.5` / `0` | Prefer runtime aim when valid; shoulder→index ray, smoothing, and pitch offset |
 | `pinch_on_cm` / `pinch_off_cm` / `pinch_full_cm` | `0.4` / `0.8` / `3.0` | Fingertip gap thresholds (`0 <= on < off <= full`); invalid groups reset to defaults |
-| `menu_pinch_cm` / `menu_hold_ms` / `menu_cooldown_ms` | `0.6` / `500` / `300` | Palm-facing menu pinch distance, hold time, and repeat cooldown |
+| `menu_pinch_cm` / `menu_hold_ms` / `menu_cooldown_ms` | `0.6` / `400` / `700` | Palm-facing menu pinch distance, hold time, and repeat cooldown |
 | `gaze_log` / `pt_alpha_only` / `pt_style` | `0` | Diagnostic flags (keep `0` for normal use) |
 
 </details>
@@ -154,20 +155,20 @@ Restart Virtual Desktop after editing. Missing keys keep their built-in defaults
 Check or toggle the `system_server` metadata helper as root on the headset:
 
 ```sh
-sh /data/adb/modules/vdhs_zygisk/coldstart.sh status   # expect applied or native, int1, ok
-sh /data/adb/modules/vdhs_zygisk/coldstart.sh query    # expect metadata-query int1 ok
+sh /data/adb/modules/vdhs_zygisk/coldstart.sh status   # expect applied or native, int1, ok when enabled (or disabled on unverified opt-in builds)
+sh /data/adb/modules/vdhs_zygisk/coldstart.sh query    # expect metadata-query int1 ok when active
 sh /data/adb/modules/vdhs_zygisk/coldstart.sh disable  # restore original metadata and save choice
-sh /data/adb/modules/vdhs_zygisk/coldstart.sh enable   # re-enable
+sh /data/adb/modules/vdhs_zygisk/coldstart.sh enable   # enable or re-enable
 ```
 
-Explicit choices survive module upgrades.
+Explicit choices survive module upgrades. Uninstalling also saves a disabled choice, so after reinstalling run `coldstart.sh enable` if you want hand-mode startup back.
 
 </details>
 
 <details>
 <summary><strong>Customizing or disabling Chinese UI (<code>ui_zh.txt</code>)</strong></summary>
 
-Edit `/data/adb/modules/vdhs_zygisk/payload/ui_zh.txt` as root and restart VD. Each line uses `English<TAB>Chinese`, with literal `\n` for line breaks. Delete the file and restart VD to disable localization.
+Edit `/data/adb/modules/vdhs_zygisk/payload/ui_zh.txt` as root and restart VD. Each line uses `English<TAB>Chinese`, with literal `\n` for line breaks. To disable Chinese UI without modifying the module directory, add `ui_localize = 0` to `/data/data/VirtualDesktop.Android/vdhs/hand_gesture.txt` and restart VD.
 
 </details>
 
@@ -177,7 +178,7 @@ Edit `/data/adb/modules/vdhs_zygisk/payload/ui_zh.txt` as root and restart VD. E
 The module installs the bundled `hand_mesh_fb.bin` into `/data/data/VirtualDesktop.Android/vdhs/hand_mesh_fb.bin` automatically if missing and keeps any existing copy.
 
 - Replace using the installer: pass `-MeshPath <file>` to `install-vd-picoenhance.ps1`.
-- Generate from your own headset's `XRShell.apk` (requires Python 3 + NumPy):
+- Generate from your own headset's `XRShell.apk` using the generator script in the source repository (requires Python 3 + NumPy):
 
 ```sh
 python tools/mesh/xrshell_mesh.py blob --apk /path/to/XRShell.apk --out out
@@ -256,7 +257,7 @@ The native payload compiles with zero warnings, and the default `VdHsMod` build 
 
 ## Security & Privacy
 
-- **Root & runtime injection**: VD-PicoEnhance requires root and injects code into `VirtualDesktop.Android`, `com.picoxr.xrshell` (Shell receiver), and—on PICO OS 5.13.7—a VD-only metadata helper into `system_server`. Install only builds you compiled yourself or trust. Neither the Shell receiver nor the startup helper injects into the OpenXR runtime service or alters global hand-tracking settings.
+- **Root & runtime injection**: VD-PicoEnhance requires root and injects code into `VirtualDesktop.Android`, `com.picoxr.xrshell` (Shell receiver), and—on PICO Android 10 firmware—a VD-only metadata helper into `system_server`. Install only builds you compiled yourself or trust. Neither the Shell receiver nor the startup helper injects into the OpenXR runtime service or alters global hand-tracking settings.
 - **Untouched APK & local PC patch**: The official Android APK, manifest, and signature stay untouched. The PC battery patch is applied locally to your installed `driver_VirtualDesktop.dll` with an exact backup kept beside it.
 - **Clean repository**: No Virtual Desktop, Xenko, Mono, or PICO binaries or source files are bundled, except the converted hand mesh blob in release bundles (see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)).
 - **Bug reports**: Include your headset model, PICO OS version, Virtual Desktop version, and sanitized logs; remove device serials or keys before posting.

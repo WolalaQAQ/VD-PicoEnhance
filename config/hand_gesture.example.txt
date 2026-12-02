@@ -2,18 +2,20 @@
 #
 # ---------------------------------------------------------------------------
 # WHERE TO PUT IT
-#   On the headset, after the module has run at least once:
+#   On the headset, after Virtual Desktop has launched at least once:
 #       /data/data/VirtualDesktop.Android/vdhs/hand_gesture.txt
 #   (That directory is created by the module. Use root / `adb push` + `su`.)
-#   Restart Virtual Desktop (or reboot) to apply.
+#   Restart Virtual Desktop to apply changes.
 #
-#   Every key is optional. Missing keys keep their built-in default, so you can
-#   ship a two-line file.
-#
-# All user-facing features are enabled without this file. Copy only the lines
-# you want to override; explicit existing values take precedence on upgrades.
-# Debug diagnostics remain opt-in. Tuning examples are not all runtime defaults.
+#   Every key is optional. Missing keys keep their built-in defaults shown
+#   below, so you only need to include the lines you want to override.
+#   Existing values in this file are preserved on module upgrades.
 # ---------------------------------------------------------------------------
+
+# --- UI localization --------------------------------------------------------
+# Automatically switch VD's UI to Simplified Chinese on Chinese system locales.
+# Set to 0 to keep Virtual Desktop's original English UI on Chinese headsets.
+# ui_localize = 1
 
 # --- Hand passthrough -------------------------------------------------------
 # Write a see-through hole into VD's own VR projection image where each hand is.
@@ -24,20 +26,20 @@ pt_hole = 1
 # 1 = only draw when VD itself would show hand passthrough (recommended).
 pt_follow_settings = 1
 
-# Restore the background passthrough layer state after a hand hole is drawn.
+# Re-enable background passthrough after a hand layer is paused or destroyed.
 pt_bg_fix = 1
 
 # Split the two hands into two separate projected layers (PICO keeps one
 # geometry per layer). Enabled by default so both hands remain visible.
 pt_split = 1
 
-# Hole shape / placement tuning (rarely needed):
+# Hole shape / placement tuning (built-in defaults shown):
 # pt_disc_r     = 0.1     # disc radius, metres
-# pt_margin_px  = 0       # extra pixels around the disc
-# pt_flip_y     = 0       # flip the disc's vertical axis
-# pt_max_age_ms = 100     # discard hand data older than this
-# pt_alpha_only = 0       # debug: only OR the alpha flags, draw no hole
-# pt_style      = 0       # A/B opacity diagnostic; leave off for normal use
+# pt_margin_px  = 8       # extra pixels around the disc
+# pt_flip_y     = 1       # mirror the projection vertically (matches VD's VerticalFlip)
+# pt_max_age_ms = 300     # discard hand data older than this
+# pt_alpha_only = 0       # debug: OR alpha flags; also set pt_hole = 0 to skip drawing
+# pt_style      = 0       # debug: A/B opacity test; leave off for normal use
 
 # --- Hand joint freeze gate -------------------------------------------------
 # PICO occasionally freezes hand joints (the hand "flashes" and disappears).
@@ -50,14 +52,12 @@ hj_freeze_ms = 300
 # Only verified UI-pointer calls are processed. Streaming / tracking forwarding
 # bypass ALL of these steps, preserving the upstream pose and validity flags.
 # Unrecognised call chains also pass through unchanged.
-# Compensation defaults to 1 in v1.0.4; set 0 to disable it for the pointer.
-# On v1.0.3, use BOTH gaze_vd_fix=0 and gaze_filter=0 for raw streaming gaze.
 gaze_vd_fix = 1
 gaze_filter = 1
-# gaze_beta     = 0.01    # One-Euro beta
 # gaze_mincutoff = 1.0    # One-Euro minimum cutoff (Hz)
-# gaze_jump_deg = 8       # treat a jump larger than this as a new fixation
-# gaze_hold_ms  = 120     # max hold of last valid direction on invalid samples
+# gaze_beta     = 0.5     # One-Euro beta
+# gaze_jump_deg = 25      # treat a jump larger than this as a new fixation
+# gaze_hold_ms  = 150     # max hold of last valid direction on invalid samples
 # gaze_log      = 0       # verbose pointer-gaze logging (debug)
 
 # --- Synthesised aim / pinch / menu (XR_FB_hand_tracking_aim) ---------------
@@ -66,7 +66,7 @@ gaze_filter = 1
 # pointing ray is synthesised.
 # aim_runtime  = 1        # prefer the runtime's own aim when it is valid
 # aim_shoulder = 1        # shoulder->proximal ray (vs index direction)
-# aim_smooth   = 0.2      # ray smoothing
+# aim_smooth   = 0.5      # ray smoothing (0 = none, higher = heavier)
 # aim_pitch_deg = 0       # pitch offset
 # Pinch distance is the fingertip gap in cm, after subtracting both joint radii.
 # Strength = clamp((full - distance) / (full - on), 0, 1)^2:
@@ -78,5 +78,5 @@ gaze_filter = 1
 # pinch_off_cm  = 0.8     # pinch releases above this (hysteresis)
 # pinch_full_cm = 3.0     # strength reaches 0 at this separation
 # menu_pinch_cm = 0.6     # index-thumb gap to begin the palm-facing menu pinch
-# menu_hold_ms  = 500     # hold time for the menu gesture
-# menu_cooldown_ms = 300  # cooldown between menu presses
+# menu_hold_ms  = 400     # hold time for the menu gesture
+# menu_cooldown_ms = 700  # cooldown between menu presses

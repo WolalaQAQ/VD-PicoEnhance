@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Runtime.CompilerServices;
 
 namespace VdHsMod
 {
@@ -57,6 +59,102 @@ namespace VdHsMod
             }
             catch { }
             return fallback;
+        }
+
+        internal static string PayloadDir()
+        {
+            try
+            {
+                string loc = typeof(PayloadConfig).Assembly.Location;
+                if (!string.IsNullOrEmpty(loc))
+                {
+                    string dir = Path.GetDirectoryName(loc);
+                    if (!string.IsNullOrEmpty(dir)) return dir;
+                }
+            }
+            catch { }
+            try
+            {
+                string env = Environment.GetEnvironmentVariable("VDHS_PAYLOAD_DIR");
+                if (!string.IsNullOrEmpty(env)) return env.Trim();
+            }
+            catch { }
+            return null;
+        }
+
+        internal static bool ReadBoolOption(string fileName, string key, bool fallback)
+        {
+            try
+            {
+                string dir = PayloadDir();
+                if (string.IsNullOrEmpty(dir)) return fallback;
+                string path = Path.Combine(dir, fileName);
+                if (!File.Exists(path)) return fallback;
+                string text = ReadAllText(path);
+                if (string.IsNullOrEmpty(text)) return fallback;
+                if (text[0] == '\uFEFF') text = text.Substring(1);
+                bool result = fallback;
+                foreach (string raw in text.Split('\n'))
+                {
+                    string line = raw.Trim();
+                    if (line.Length == 0 || line[0] == '#') continue;
+                    int hash = line.IndexOf('#');
+                    if (hash >= 0) line = line.Substring(0, hash).Trim();
+                    int eq = line.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string k = line.Substring(0, eq).Trim();
+                    if (!string.Equals(k, key, StringComparison.Ordinal)) continue;
+                    string v = line.Substring(eq + 1).Trim().ToLowerInvariant();
+                    if (v == "0" || v == "false" || v == "no" || v == "off") result = false;
+                    else if (v == "1" || v == "true" || v == "yes" || v == "on") result = true;
+                }
+                return result;
+            }
+            catch { return fallback; }
+        }
+
+        // Keep each trimmed-runtime read strategy in its own NoInlining method
+        // so missing BCL methods do not fail JIT of fallback paths.
+        internal static string ReadAllText(string path)
+        {
+            try { return ReadViaFile(path); }
+            catch (Exception ex) { ModLog.Info("read text: File.ReadAllText unavailable (" + ex.Message + ")"); }
+            try { return ReadViaStreamReader(path); }
+            catch (Exception ex) { ModLog.Info("read text: StreamReader unavailable (" + ex.Message + ")"); }
+            try { return ReadViaFileStream(path); }
+            catch (Exception ex) { ModLog.Error("read text: FileStream unavailable (" + ex.Message + ")"); }
+            return null;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static string ReadViaFile(string path)
+        {
+            return File.ReadAllText(path);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static string ReadViaStreamReader(string path)
+        {
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (var reader = new StreamReader(fs)) return reader.ReadToEnd();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static string ReadViaFileStream(string path)
+        {
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                var buffer = new byte[fs.Length];
+                int read = 0;
+                while (read < buffer.Length)
+                {
+                    int n = fs.Read(buffer, read, buffer.Length - read);
+                    if (n <= 0) break;
+                    read += n;
+                }
+                int offset = (read >= 3 && buffer[0] == 0xEF && buffer[1] == 0xBB && buffer[2] == 0xBF) ? 3 : 0;
+                return System.Text.Encoding.UTF8.GetString(buffer, offset, read - offset);
+            }
         }
     }
 }

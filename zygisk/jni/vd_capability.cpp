@@ -18,6 +18,7 @@ constexpr size_t kMaxDex = 512 * 1024;
 unsigned char* dex_bytes;
 size_t dex_size;
 bool requested;
+bool explicit_request;
 jobject retained_loader, retained_bytes;
 
 bool read_exact(int fd, void* data, size_t length) {
@@ -109,6 +110,7 @@ void vd_capability_companion(int client) {
 bool vd_capability_prepare(int directory) {
     if (dex_bytes) { free(dex_bytes); dex_bytes = nullptr; dex_size = 0; }
     requested = true;
+    explicit_request = false;
     return directory >= 0 && full_mode(directory) &&
            payload_ready(directory, "payload/libvdhs.so", true) && payload_ready(directory, "payload/VdHsMod.dll", false);
 }
@@ -132,13 +134,15 @@ void vd_capability_capture(int directory, int companion) {
         __android_log_print(ANDROID_LOG_ERROR, kTag, "stage=companion-reply errno=%d; helper skipped", error);
         return;
     }
-    if (reply == '0') requested = false;
+    if (reply == '0') { requested = false; explicit_request = true; }
+    else if (reply == '1') { requested = true; explicit_request = true; }
     if (reply == 'M') {
         char setting[32]; bool missing;
         errno = 0;
         if (small_file(directory, "vd-capability.txt", setting, sizeof setting, &missing)) {
-            if (!strcmp(setting, "VDC2 0\n")) requested = false;
-            else if (strcmp(setting, "VDC2 1\n")) {
+            if (!strcmp(setting, "VDC2 0\n")) { requested = false; explicit_request = true; }
+            else if (!strcmp(setting, "VDC2 1\n")) { requested = true; explicit_request = true; }
+            else {
                 __android_log_print(ANDROID_LOG_ERROR, kTag, "stage=module-request errno=0; helper skipped");
                 return;
             }
@@ -164,7 +168,56 @@ void vd_capability_capture(int directory, int companion) {
 }
 
 static void bootstrap(JNIEnv* env) {
-    if (env->PushLocalFrame(24) != JNI_OK) { checked(env, "local frame"); free(dex_bytes); dex_bytes = nullptr; return; }
+    if (env->PushLocalFrame(32) != JNI_OK) { checked(env, "local frame"); free(dex_bytes); dex_bytes = nullptr; return; }
+    // Match Java's Build.VERSION.SDK_INT and Build.FINGERPRINT directly via JNI (no PROP_VALUE_MAX truncation)
+    // before loading the helper DEX. Default-on stays limited to the verified build; other eligible
+    // PICO 4 / 4 Pro Android 10 builds start disabled until explicitly opted in with coldstart.sh enable.
+    bool start_enabled = requested;
+    auto check_firmware = [&]() -> bool {
+        jclass ver_cls = env->FindClass("android/os/Build$VERSION");
+        if (!checked(env, "Build.VERSION") || !ver_cls) return false;
+        jfieldID sdk_fid = env->GetStaticFieldID(ver_cls, "SDK_INT", "I");
+        if (!checked(env, "SDK_INT field") || !sdk_fid) return false;
+        if (env->GetStaticIntField(ver_cls, sdk_fid) != 29) return false;
+        jclass build_cls = env->FindClass("android/os/Build");
+        if (!checked(env, "Build") || !build_cls) return false;
+        jfieldID fp_fid = env->GetStaticFieldID(build_cls, "FINGERPRINT", "Ljava/lang/String;");
+        if (!checked(env, "FINGERPRINT field") || !fp_fid) return false;
+        auto fp_obj = static_cast<jstring>(env->GetStaticObjectField(build_cls, fp_fid));
+        if (!checked(env, "FINGERPRINT value") || !fp_obj) return false;
+        const char* raw = env->GetStringUTFChars(fp_obj, nullptr);
+        if (!raw) return false;
+        constexpr const char* kVerified =
+            "Pico/Phoenix/PICOA8110:10/5.13.7/smartcm.1761755159:user/dev-keys";
+        bool verified = strcmp(raw, kVerified) == 0;
+        bool eligible = false;
+        size_t len = strlen(raw);
+        if (len >= 5 && (raw[0] == 'P' || raw[0] == 'p') && (raw[1] == 'i' || raw[1] == 'I') &&
+            (raw[2] == 'c' || raw[2] == 'C') && (raw[3] == 'o' || raw[3] == 'O') && raw[4] == '/') {
+            char* lower = static_cast<char*>(malloc(len + 1));
+            if (lower) {
+                for (size_t i = 0; i < len; ++i) {
+                    unsigned char c = static_cast<unsigned char>(raw[i]);
+                    lower[i] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : static_cast<char>(c);
+                }
+                lower[len] = 0;
+                eligible = strstr(lower, "/picoa8110:") != nullptr || strstr(lower, "/a8110:") != nullptr ||
+                           strncmp(lower, "pico/phoenix/", 13) == 0 || strncmp(lower, "pico/phoenix_", 13) == 0 ||
+                           strncmp(lower, "pico/pico4/", 11) == 0;
+                free(lower);
+            }
+        }
+        env->ReleaseStringUTFChars(fp_obj, raw);
+        if (!eligible) return false;
+        if (!explicit_request && !verified) start_enabled = false;
+        return true;
+    };
+    if (!check_firmware()) {
+        __android_log_print(ANDROID_LOG_INFO, kTag, "firmware not eligible for VD-only helper; DEX not loaded");
+        env->PopLocalFrame(nullptr);
+        free(dex_bytes); dex_bytes = nullptr; dex_size = 0;
+        return;
+    }
     // Heap ByteBuffer and ClassLoader are retained for the system_server lifetime.
     // Only boot-framework classes are resolved on this attached native worker;
     // PMS reflection uses its own loader after boot, never the specialize thread.
@@ -203,7 +256,7 @@ static void bootstrap(JNIEnv* env) {
         if (!checked(env, "retain loader") || !loader_ref) return false;
         jobject bytes_ref = env->NewGlobalRef(bytes);
         if (!checked(env, "retain DEX bytes") || !bytes_ref) { env->DeleteGlobalRef(loader_ref); return false; }
-        env->CallStaticVoidMethod(server, start, requested ? JNI_TRUE : JNI_FALSE);
+        env->CallStaticVoidMethod(server, start, start_enabled ? JNI_TRUE : JNI_FALSE);
         if (!checked(env, "helper start")) { env->DeleteGlobalRef(loader_ref); env->DeleteGlobalRef(bytes_ref); return false; }
         retained_loader = loader_ref; retained_bytes = bytes_ref;
         return true;
@@ -211,7 +264,7 @@ static void bootstrap(JNIEnv* env) {
     bool started = boot();
     env->PopLocalFrame(nullptr);
     free(dex_bytes); dex_bytes = nullptr; dex_size = 0;
-    if (started) __android_log_print(ANDROID_LOG_INFO, kTag, "VD-only declaration worker started; readback still required (requested=%d)", requested);
+    if (started) __android_log_print(ANDROID_LOG_INFO, kTag, "VD-only declaration worker started; readback still required (requested=%d)", start_enabled);
 }
 
 static bool system_server_started() {

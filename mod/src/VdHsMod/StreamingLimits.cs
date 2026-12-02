@@ -18,7 +18,7 @@ namespace VdHsMod
         private static object _overlay, _maxBitrate;
         private static Action _removeOverlayHandler;
         private static Type _ranges;
-        private static bool _loaded, _applying;
+        private static bool _loaded, _loadWarned, _userEdited, _applying;
         private static int _dirty;
         private static float? _savedVR, _savedDesktop, _savedQuality;
         private static readonly List<Action> _unsubscribe = new List<Action>();
@@ -27,11 +27,18 @@ namespace VdHsMod
         {
             try
             {
-                if (!_loaded) Load();
+                bool lateLoad = !_loaded && TryLoad();
                 var panel = Get(game, "ControlPanel");
                 var root = Get(panel, "_gridMain");
                 if (root == null || ReferenceEquals(root, _disposedRoot)) return;
-                if (!ReferenceEquals(root, _root) && !Bind(game, panel, root)) return;
+                if (!ReferenceEquals(root, _root))
+                {
+                    if (!Bind(game, panel, root)) return;
+                }
+                else if (lateLoad && !_userEdited && (_savedVR.HasValue || _savedDesktop.HasValue || _savedQuality.HasValue))
+                {
+                    Apply(true);
+                }
                 BindOverlay(game);
                 Flush();
             }
@@ -65,7 +72,7 @@ namespace VdHsMod
             _vrSlider = vr;
             _desktopSlider = desktop;
             _qualitySlider = quality;
-            Apply(true);
+            Apply(!_userEdited);
             _root = root;
             _disposedRoot = null;
 
@@ -84,7 +91,7 @@ namespace VdHsMod
             Subscribe(_streamer, "ActiveCodecChanged", refresh);
             // Dragging a native slider can raise an event each frame. Persist
             // once on the existing UI tick instead of doing file I/O per event.
-            EventHandler save = (sender, args) => { if (!_applying) Interlocked.Exchange(ref _dirty, 1); };
+            EventHandler save = (sender, args) => { if (!_applying) { _userEdited = true; Interlocked.Exchange(ref _dirty, 1); } };
             Subscribe(_user, "VRBitrateLimitChanged", save);
             Subscribe(_user, "DesktopBitrateLimitChanged", save);
             Subscribe(_user, "VRGraphicsQualityChanged", save);
@@ -247,40 +254,93 @@ namespace VdHsMod
 
         private static string FlagPath()
         {
-            return Path.Combine(Path.GetDirectoryName(typeof(StreamingLimits).Assembly.Location), "streaming_limits.txt");
+            string dir = PayloadConfig.PayloadDir();
+            return string.IsNullOrEmpty(dir) ? null : Path.Combine(dir, "streaming_limits.txt");
         }
 
-        private static void Load()
+        private static bool TryLoad()
         {
-            _loaded = true;
+            if (_userEdited) { _loaded = true; return false; }
             string path = FlagPath();
-            if (!File.Exists(path)) return;
-            foreach (string line in File.ReadAllText(path).Split('\n'))
+            if (string.IsNullOrEmpty(path)) return false;
+            try
             {
-                string[] pair = line.Trim().Split('=');
-                if (pair.Length != 2) continue;
-                float value;
-                if (!float.TryParse(pair[1], NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
-                    float.IsNaN(value) || float.IsInfinity(value)) continue;
-                if (pair[0] == "vr" && value >= 0) _savedVR = value;
-                if (pair[0] == "desktop" && value >= 0) _savedDesktop = value;
-                if (pair[0] == "quality") _savedQuality = value;
+                if (!File.Exists(path)) { _loaded = true; return false; }
+                string text = File.ReadAllText(path);
+                foreach (string line in text.Split('\n'))
+                {
+                    string[] pair = line.Trim().Split('=');
+                    if (pair.Length != 2) continue;
+                    float value;
+                    if (!float.TryParse(pair[1], NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
+                        float.IsNaN(value) || float.IsInfinity(value)) continue;
+                    if (pair[0] == "vr" && value >= 0) _savedVR = value;
+                    if (pair[0] == "desktop" && value >= 0) _savedDesktop = value;
+                    if (pair[0] == "quality") _savedQuality = value;
+                }
+                _loaded = true;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (!_loadWarned)
+                {
+                    _loadWarned = true;
+                    ModLog.Warn("streaming limits load skipped: " + ex.Message);
+                }
+                return false;
             }
         }
 
         private static void Flush()
         {
-            if (Interlocked.Exchange(ref _dirty, 0) != 0) Save();
+            if (Interlocked.Exchange(ref _dirty, 0) == 0) return;
+            try
+            {
+                if (!Save()) Interlocked.Exchange(ref _dirty, 1);
+            }
+            catch
+            {
+                Interlocked.Exchange(ref _dirty, 1);
+                throw;
+            }
         }
 
-        private static void Save()
+        private static bool Save()
         {
             _savedVR = Convert.ToSingle(Get(_user, "VRBitrateLimit"));
             _savedDesktop = Convert.ToSingle(Get(_user, "DesktopBitrateLimit"));
             _savedQuality = Convert.ToSingle(Get(_user, "VRGraphicsQuality"));
-            File.WriteAllText(FlagPath(), "vr=" + _savedVR.Value.ToString("R", CultureInfo.InvariantCulture) +
+            string path = FlagPath();
+            if (string.IsNullOrEmpty(path)) return false;
+            string content = "vr=" + _savedVR.Value.ToString("R", CultureInfo.InvariantCulture) +
                 "\ndesktop=" + _savedDesktop.Value.ToString("R", CultureInfo.InvariantCulture) +
-                "\nquality=" + _savedQuality.Value.ToString("R", CultureInfo.InvariantCulture) + "\n");
+                "\nquality=" + _savedQuality.Value.ToString("R", CultureInfo.InvariantCulture) + "\n";
+            string temp = path + ".tmp." + Guid.NewGuid().ToString("N");
+            try
+            {
+                File.WriteAllText(temp, content);
+                // All shipped VD runtimes expose File.Move(string, string, bool) but not File.Replace.
+                // Avoid referencing File.Replace so trimmed-Mono JIT never fails on this method.
+                var moveOverwrite = typeof(File).GetMethod("Move", new[] { typeof(string), typeof(string), typeof(bool) });
+                if (moveOverwrite != null)
+                {
+                    moveOverwrite.Invoke(null, new object[] { temp, path, true });
+                }
+                else if (!File.Exists(path))
+                {
+                    File.Move(temp, path);
+                }
+                else
+                {
+                    throw new NotSupportedException("Atomic overwrite rename is unavailable; existing preferences preserved.");
+                }
+                return true;
+            }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            }
         }
 
         private static object Default(string name)

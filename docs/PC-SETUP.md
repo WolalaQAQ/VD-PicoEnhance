@@ -9,7 +9,7 @@ Hot-switching between Valve Index controllers (Knuckles) and PICO optical hand t
 ## Prerequisites
 
 - Rooted **PICO 4** or **PICO 4 Pro** with Zygisk enabled and unmodified Android Virtual Desktop **1.34.22.0** or **1.34.25.0**.
-- Windows x64 PC with Virtual Desktop Streamer **1.34.22.0** or **1.34.25.0** and SteamVR.
+- For PC controller battery support: Windows x64 PC with Virtual Desktop Streamer **1.34.22.0** or **1.34.25.0** and SteamVR (not required when using `-HeadsetOnly`).
 - Android platform-tools (`adb`) on the PC, with USB/wireless debugging and shell root authorized on the headset.
 
 ## Installation
@@ -24,23 +24,23 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-vd-picoenhance.ps1
 
 Approve the Windows administrator prompt when requested for PC file operations; the terminal itself does not need to be elevated.
 
-The installer patches the local PC copy of VD's driver, installs the Magisk module and missing hand mesh, and reboots the headset once.
+The installer auto-detects Virtual Desktop Streamer from SteamVR or standard install paths, patches the local PC copy of VD's driver, installs the headset module (Magisk, KernelSU, or APatch) and missing hand mesh, and reboots the headset once.
 
 ### Common Installer Options
 
 | Parameter | Purpose |
 |---|---|
-| `-Adb <path>` | Path to `adb.exe` if not on `PATH` or `ANDROID_HOME` / `ANDROID_SDK_ROOT` |
+| `-Adb <path>` | Path to `adb.exe` if not on `PATH`, next to the script, or in Android SDK `platform-tools` |
 | `-Serial <id>` | Target device serial or wireless ADB endpoint when multiple devices are connected |
-| `-DriverPath <dll>` | Full path to `driver_VirtualDesktop.dll` if Streamer is in a nonstandard directory |
+| `-DriverPath <dll>` | Full path to `driver_VirtualDesktop.dll` if Streamer is not auto-detected |
 | `-NoReboot` | Skip the automatic headset reboot at the end (changes apply on next boot) |
 | `-MeshPath <file>` | Replace an existing `hand_mesh_fb.bin` instead of preserving it |
-| `-HeadsetOnly` | Install only the headset Magisk module without modifying the PC |
+| `-HeadsetOnly` | Install or uninstall only the headset module without modifying the PC |
 | `-Mode 1` | Set injection-only smoke-test mode instead of full mode (`2`) |
 
 ## Daily Use
 
-Start Virtual Desktop and SteamVR normally. PICO controller battery appears in SteamVR automatically with no extra steps.
+Start Virtual Desktop and SteamVR normally. When the PC patch is installed (default install without `-HeadsetOnly`), PICO controller battery appears in SteamVR automatically with no extra steps.
 
 ## Management Commands
 
@@ -49,13 +49,15 @@ Run these from the extracted release folder. Connect the headset via ADB for eve
 | Command | Effect |
 |---|---|
 | `.\install-vd-picoenhance.ps1 -Action Status` | Shows local PC battery patch status; no headset connection needed. |
-| `.\install-vd-picoenhance.ps1 -Action Uninstall` | Restores the original PC VD driver, marks `vdhs_zygisk` for removal, and reboots |
+| `.\install-vd-picoenhance.ps1 -Action Uninstall` | Restores the original PC VD driver (when patched), removes `vdhs_zygisk`, and reboots if an active module was removed |
 
 Prefix any command with `powershell -NoProfile -ExecutionPolicy Bypass -File` when running from standard Windows PowerShell, and pass `-Adb` / `-Serial` if needed.
 
 ### Upgrading
 
 Exit Virtual Desktop and SteamVR, then run `install-vd-picoenhance.ps1` from the new release bundle. The PC battery patch is rebuilt cleanly from the saved original backup, and the headset reboots once.
+
+If you are upgrading from an older release that still has a legacy MixedVR tracking baseline (`/data/adb/vdhs_mixedvr`), restore it before updating headset firmware—the legacy recovery helper only runs on PICO OS 5.13.7.
 
 ## Troubleshooting
 

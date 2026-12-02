@@ -22,7 +22,7 @@ try {
     }
     foreach ($name in @('vdhs_zygisk.zip','install-vd-picoenhance.ps1','hand_mesh_fb.bin','LICENSE','THIRD_PARTY_NOTICES.md',
                         'README.md','README_zh.md','CHANGELOG.md','CHANGELOG_zh.md','RELEASE_NOTES.md','SHA256SUMS.txt',
-                        'config/hand_gesture.example.txt','assets/mesh/README.md','docs/ARCHITECTURE.md','docs/ARCHITECTURE_zh.md',
+                        'config/hand_gesture.example.txt','assets/mesh/README.md','assets/mesh/README_zh.md','docs/ARCHITECTURE.md','docs/ARCHITECTURE_zh.md',
                         'docs/PC-SETUP.md','docs/PC-SETUP_zh.md',
                         'pc/vd-picoenhance.pe','pc/capsule.json','pc/NativePatch.cs','pc/install.ps1','pc/OPENVR-LICENSE.txt')) {
         Assert ($entries.ContainsKey($name)) "Missing release entry: $name"

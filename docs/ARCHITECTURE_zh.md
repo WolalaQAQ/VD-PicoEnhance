@@ -17,7 +17,7 @@ flowchart LR
         LIB["VirtualDesktop.Android<br/>libvdhs.so（ShadowHook）"]
         MOD["VdHsMod.dll<br/>netstandard2.0 · 纯反射"]
         SH["com.picoxr.xrshell<br/>libvdhs_shell.so（手势规则 hook）"]
-        CS["system_server（OS 5.13.7）<br/>coldstart DEX（handtracking=1）"]
+        CS["system_server（PICO Android 10）<br/>coldstart DEX（handtracking=1）"]
 
         Z -->|"暂存 payload"| LIB
         LIB --> MOD
@@ -55,7 +55,7 @@ flowchart LR
 
 - 在 `preServerSpecialize` 阶段，注入器检查完整模式并通过 root Zygisk companion 读取已保存的开关选择（`missing`、`off`、`on` 或 `error`），避免 `system_server` 直接遍历 root 私有目录。
 - `system_server` 启动线程只拉起原生工作线程便立刻返回。等待 `sys.boot_completed=1` 后，工作线程附加到虚拟机并通过 `InMemoryDexClassLoader` 加载助手 DEX。`system_server` 内不加载任何 VD、OpenXR 或 Mono 载荷。
-- 严格限定在 Android 10（API 29）且完整指纹为 `Pico/Phoenix/PICOA8110:10/5.13.7/smartcm.1761755159:user/dev-keys` 的系统上启用。
+- 适用于 PICO 4 / 4 Pro Android 10 固件（在加载 DEX 前通过 JNI 读取 `Build.VERSION.SDK_INT` 与 `Build.FINGERPRINT` 校验）。默认启用仅限已验证的 PICO OS 5.13.7；其他符合条件的 PICO 4 / 4 Pro Android 10 固件默认以 `disabled` 启动，需要通过 `coldstart.sh enable` 手动启用。运行时若 `PackageManagerService` 字段或类型不匹配，会永久锁存为 `unsupported` 且不改动元数据。
 - 复制 VD 在 `PackageManagerService` 内存中的元数据 `Bundle`，仅添加整数 `handtracking=1`，再通过常规 `PackageManager` 读取接口确认生效。停用时还原该键的原值与类型，不覆盖其他键的后续修改；VD 更新覆盖安装时会重建基线。
 - 通过 root 专属本地套接字（`vdhs.vd-capability`）和 `zygisk/coldstart.sh`（`status`、`query`、`enable`、`disable`）管理，不改动任何全局手追设置。
 

@@ -11,7 +11,7 @@ A self-describing little-endian binary (`VDHM` container, version `1`, CRC32-che
 - 26 OpenXR joint bind poses, radii, and parent indices (`XrHandJointEXT` order)
 - Vertex positions, normals, UVs, skinning blend indices/weights, and triangle indices transformed into OpenXR/FB coordinate and winding conventions
 
-The complete binary layout is documented at the top of [`tools/mesh/xrshell_mesh.py`](../../tools/mesh/xrshell_mesh.py).
+The complete binary layout is documented at the top of [`tools/mesh/xrshell_mesh.py`](https://github.com/WolalaQAQ/VD-PicoEnhance/blob/main/tools/mesh/xrshell_mesh.py) in the source repository.
 
 ## Provenance & Integrity
 

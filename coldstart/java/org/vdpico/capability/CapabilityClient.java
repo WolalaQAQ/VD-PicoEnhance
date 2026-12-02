@@ -37,8 +37,8 @@ public final class CapabilityClient {
     }
 
     public static void main(String[] args) {
-        if (Process.myUid() != 0 || Build.VERSION.SDK_INT != 29
-                || !CapabilityProtocol.FINGERPRINT.equals(Build.FINGERPRINT)
+        if (Process.myUid() != 0
+                || !CapabilityProtocol.isEligibleFirmware(Build.VERSION.SDK_INT, Build.FINGERPRINT)
                 || args.length != 1 || !(CapabilityProtocol.isCommand(args[0])
                 || "metadata-query".equals(args[0]))) {
             System.err.println("VDC1 client rejected: root, supported firmware and one command required");
@@ -118,34 +118,35 @@ public final class CapabilityClient {
             if (input.read() != -1) {
                 throw new IOException("Trailing response data");
             }
-            String[] fields = response.split(" ", -1);
-            if (fields.length != 7 || !"VDC1".equals(fields[0])
-                    || CapabilityProtocol.unsigned(fields[1], Integer.MAX_VALUE) != peer.getPid()
-                    || !CapabilityProtocol.oneOf(fields[2], "0", "1")
-                    || !CapabilityProtocol.oneOf(fields[3], "waiting", "disabled", "applied",
-                    "native", "conflict", "error")
-                    || !CapabilityProtocol.oneOf(fields[4], "missing", "int1", "other", "unobserved")
-                    || !CapabilityProtocol.oneOf(fields[6], "ok", "error")) {
-                throw new IOException("Invalid response fields");
-            }
-            CapabilityProtocol.unsigned(fields[5], CapabilityProtocol.MAX_GENERATION);
-            boolean enabled = "1".equals(fields[2]);
-            String phase = fields[3];
-            String actual = fields[4];
-            boolean success = "ok".equals(fields[6]);
-            boolean successfulPhase = "disabled".equals(phase) && !"unobserved".equals(actual)
-                    || CapabilityProtocol.oneOf(phase, "applied", "native")
-                    && enabled && "int1".equals(actual);
-            if ("enable".equals(command) && !enabled
-                    || "disable".equals(command) && enabled
-                    || "disabled".equals(phase) && enabled
-                    || CapabilityProtocol.oneOf(phase, "applied", "native")
-                    && (!enabled || !"int1".equals(actual))
-                    || success != successfulPhase) {
-                throw new IOException("Inconsistent response state");
-            }
-            return new Result(response, success ? 0 : 2);
+            return parseResponse(command, peer.getPid(), response);
         }
+    }
+
+    static Result parseResponse(String command, int peerPid, String response) throws IOException {
+        String[] fields = response.split(" ", -1);
+        if (fields.length != 7 || !"VDC1".equals(fields[0])
+                || CapabilityProtocol.unsigned(fields[1], Integer.MAX_VALUE) != peerPid
+                || !CapabilityProtocol.oneOf(fields[2], "0", "1")
+                || !CapabilityProtocol.isValidPhase(fields[3])
+                || !CapabilityProtocol.oneOf(fields[4], "missing", "int1", "other", "unobserved")
+                || !CapabilityProtocol.oneOf(fields[6], "ok", "error")) {
+            throw new IOException("Invalid response fields");
+        }
+        CapabilityProtocol.unsigned(fields[5], CapabilityProtocol.MAX_GENERATION);
+        boolean enabled = "1".equals(fields[2]);
+        String phase = fields[3];
+        String actual = fields[4];
+        boolean success = "ok".equals(fields[6]);
+        boolean successfulPhase = CapabilityProtocol.isSuccessfulPhase(enabled, phase, actual);
+        if ("enable".equals(command) && !enabled
+                || "disable".equals(command) && enabled
+                || "disabled".equals(phase) && enabled
+                || CapabilityProtocol.oneOf(phase, "applied", "native")
+                && (!enabled || !"int1".equals(actual))
+                || success != successfulPhase) {
+            throw new IOException("Inconsistent response state");
+        }
+        return new Result(response, success ? 0 : 2);
     }
 
     private static Result metadataQuery() throws Exception {

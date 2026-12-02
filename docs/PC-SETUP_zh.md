@@ -9,7 +9,7 @@ Valve Index 指虎与 PICO 光学手追之间的热切换现由 [PicoIndexBridge
 ## 安装前的准备
 
 - 已 root 且开启 Zygisk 的 **PICO 4** 或 **PICO 4 Pro**，以及未修改的官方 Android Virtual Desktop **1.34.22.0** 或 **1.34.25.0**。
-- 装有 Virtual Desktop Streamer **1.34.22.0** 或 **1.34.25.0** 与 SteamVR 的 Windows x64 PC。
+- 如需 PC 端 SteamVR 手柄电量显示：装有 Virtual Desktop Streamer **1.34.22.0** 或 **1.34.25.0** 与 SteamVR 的 Windows x64 PC（使用 `-HeadsetOnly` 时不需要）。
 - PC 上可用的 Android platform-tools（`adb`），并在头显上授权调试与 shell root 权限。
 
 ## 一次完成安装
@@ -24,23 +24,23 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-vd-picoenhance.ps1
 
 写入 PC 文件时会弹出 Windows 管理员确认，同意即可，无需将整个终端提权。
 
-安装器会就地修补 PC 上的 VD 驱动、刷入头显 Magisk 模块与缺失的手部网格，并重启一次头显。
+安装器会自动从 SteamVR 配置或常见安装目录查找 Virtual Desktop Streamer，就地修补 PC 上的 VD 驱动、刷入头显模块（支持 Magisk、KernelSU 和 APatch）与缺失的手部网格，并重启一次头显。
 
 ### 常用安装参数
 
 | 参数 | 说明 |
 |---|---|
-| `-Adb <路径>` | `adb` 不在 `PATH` 或 `ANDROID_HOME` / `ANDROID_SDK_ROOT` 时手动指定 `adb.exe` |
+| `-Adb <路径>` | `adb` 不在 `PATH`、脚本同目录或 Android SDK `platform-tools` 时手动指定 `adb.exe` |
 | `-Serial <设备>` | 连接多台设备时指定目标序列号或无线 ADB 地址 |
-| `-DriverPath <路径>` | Streamer 安装在非标准目录时指定 `driver_VirtualDesktop.dll` 完整路径 |
+| `-DriverPath <路径>` | 未能自动找到 Streamer 时手动指定 `driver_VirtualDesktop.dll` 完整路径 |
 | `-NoReboot` | 跳过自动重启，由你稍后手动重启（下次开机生效） |
 | `-MeshPath <文件>` | 显式替换已有 `hand_mesh_fb.bin`（默认保留已有文件） |
-| `-HeadsetOnly` | 仅安装头显模块，不改动 PC 文件 |
+| `-HeadsetOnly` | 仅安装或卸载头显模块，不改动 PC 文件 |
 | `-Mode 1` | 设为注入对照测试模式（默认为完整模式 `2`） |
 
 ## 日常使用
 
-正常启动 Virtual Desktop 和 SteamVR 即可，PICO 手柄电量会自动显示在 SteamVR 中。
+正常启动 Virtual Desktop 和 SteamVR 即可。默认安装（未加 `-HeadsetOnly`）后，PICO 手柄电量会自动显示在 SteamVR 中。
 
 ## 常用管理命令
 
@@ -49,13 +49,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-vd-picoenhance.ps1
 | 命令 | 作用 |
 |---|---|
 | `.\install-vd-picoenhance.ps1 -Action Status` | 查看本机 PC 电量补丁状态，无需连接头显。 |
-| `.\install-vd-picoenhance.ps1 -Action Uninstall` | 恢复 PC 原版 VD 驱动、标记移除 `vdhs_zygisk` 并重启 |
+| `.\install-vd-picoenhance.ps1 -Action Uninstall` | 恢复 PC 原版 VD 驱动（若已修补）、移除 `vdhs_zygisk`，并在移除了已激活模块时重启 |
 
 在标准 Windows PowerShell 中执行时，在命令前加上 `powershell -NoProfile -ExecutionPolicy Bypass -File`，需要时补充 `-Adb` 或 `-Serial`。
 
 ### 升级方式
 
 退出 Virtual Desktop 和 SteamVR，使用新版整合包重新运行 `install-vd-picoenhance.ps1`。PC 补丁会从已保存的原件备份干净重建，头显模块更新并重启一次。
+
+如果从仍保留旧版 MixedVR 追踪基线（`/data/adb/vdhs_mixedvr`）的早期版本升级，请在升级头显固件前完成还原或升级——旧版基线恢复助手仅在 PICO OS 5.13.7 上运行。
 
 ## 故障排查
 
