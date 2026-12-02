@@ -2,6 +2,28 @@
 
 [English](CHANGELOG.md) | 简体中文
 
+## 1.3.1 — 2026-12-03
+
+### 变更与修复
+- 加固 Windows 统一安装器（`install-vd-picoenhance.ps1`）与 PC 驱动补丁脚本（`pc/driver/install.ps1`）：
+  - 支持从 SteamVR 配置（`openvrpaths.vrpath`）、默认目录和系统卸载注册表自动定位 Virtual Desktop Streamer；支持 Magisk、KernelSU（`ksud`）与 APatch（`apd`），通过内核版本探测过滤非活跃 `ksud`，并在刷入阶段提示检查 Zygisk 状态。
+  - 修复 Windows PowerShell 5.1 兼容性（纯 ASCII 脚本、无引号远端 shell 参数，以及提权 UAC 报错与取消原因透传）。
+  - 修改 PC 或头显前先校验 PICO 4 / 4 Pro 设备身份、完整模块压缩包与手部网格数据；首次安装正确写入 `modules_update` 中的 `mode.txt` 并校验核心文件 SHA-256，重启前自动清理头显临时上传目录。
+  - PC 端 Streamer 已更新、卸载或原件备份缺失/损坏时仍可正常卸载头显模块；未重启的首次安装直接取消待生效更新且不重启，已激活或损坏的活跃安装保留恢复脚本走正常重启卸载。
+- 放宽手势模式启动助手（`coldstart`）的固件门控：已验证的 PICO OS 5.13.7 保持默认开启，其他 PICO 4 / 4 Pro Android 10 固件（含海外版）默认停用并可通过 `coldstart.sh enable` 手动启用；原生引导改为通过 JNI 读取 `Build` 信息，在加载 DEX 前完成筛选，不兼容的 PMS 结构锁存为 `unsupported` 不再持续重试。
+- 增强托管与原生 Mod 稳定性：将码率/画质滑块解锁与“屏蔽系统手势”复选框异常隔离；`StreamingLimits` 改为临时文件 + 反射 `File.Move(..., true)` 原子覆盖（不引用 `File.Replace`），延迟读取或界面重建不覆盖用户新调值；在 `hand_gesture.txt` 新增 `ui_localize = 0` 可关闭中文界面汉化；原生与托管配置解析均兼容 UTF-8 BOM。
+- 发布整合包补齐 `assets/mesh/README_zh.md`，对齐 `config/hand_gesture.example.txt` 与中英文 README 的默认值说明，并在发布 CI 中同时覆盖 PowerShell 7 与 Windows PowerShell 5.1 测试。
+
+### 设计理由
+- 在提权或写入前完成设备、压缩包和网格校验，可避免自定义 PC 目录、多 ADB 设备连接或中途失败留下半成品状态。
+- 将默认开启的已验证固件与可手动开启的其他 PICO 4 / 4 Pro Android 10 固件分开，既方便非 5.13.7 用户主动试用，也能在不兼容的 PMS 布局上及时止损。
+- 通过反射调用 `File.Move(string, string, bool)` 可避开 VD 裁剪版 Mono 缺失的 `File.Replace`，同时在写入失败时保留原有配置。
+
+### 注意事项
+- 本次更新涉及 Zygisk 注入器（`arm64-v8a.so`）与启动能力助手（`classes.dex`），安装后需重启一次头显使其生效。
+- PC 端 Virtual Desktop Streamer `1.34.25.0` 的手柄电量补丁无需重复修补；头显已保存的 `streaming_limits.txt`、`system_gestures.txt` 与 `hand_mesh_fb.bin` 会自动保留。
+- 已在 PICO 4 Pro / PICO OS 5.13.7（SELinux Enforcing）与 Virtual Desktop `1.34.25.0`（`10728`）上通过 Windows PowerShell 5.1 无线 ADB 实机验证。
+
 ## 1.3.0 — 2026-12-01
 
 ### 变更与修复

@@ -2,6 +2,28 @@
 
 English | [简体中文](CHANGELOG_zh.md)
 
+## 1.3.1 — 2026-12-03
+
+### Changes & Fixes
+- Harden the unified Windows installer (`install-vd-picoenhance.ps1`) and PC driver patcher (`pc/driver/install.ps1`):
+  - Auto-discover Virtual Desktop Streamer from SteamVR (`openvrpaths.vrpath`), default install paths, and the Windows uninstall registry; support Magisk, KernelSU (`ksud`), and APatch (`apd`) with active `ksud` kernel-version probing and a Zygisk reminder during module flashing.
+  - Fix Windows PowerShell 5.1 compatibility (pure ASCII script, quote-free remote shell commands, and visible elevated UAC error reporting).
+  - Validate target PICO 4 / 4 Pro device identity, the complete module archive, and hand mesh records before modifying PC or headset state; write `mode.txt` to the pending `modules_update` payload on first install, verify installed SHA-256 checksums, and clean temporary headset uploads before rebooting.
+  - Keep headset uninstallation working even when PC Streamer was updated, removed, or has a missing/damaged backup; cancel a pending first-install module without rebooting while preserving recovery scripts on active installs.
+- Broaden hand-mode coldstart compatibility: keep verified PICO OS 5.13.7 enabled by default while allowing other PICO 4 / 4 Pro Android 10 builds (including global firmware) to opt in via `coldstart.sh enable`; read Android `Build` metadata via JNI before loading the DEX and latch incompatible PMS layouts to `unsupported` instead of retrying continuously.
+- Improve managed and native mod resilience: decouple bitrate/quality slider unlocking from system-gesture checkbox errors, switch `StreamingLimits` persistence to atomic temp-file overwrite via `File.Move(..., true)` without referencing `File.Replace`, preserve newer user slider edits across late reads/UI rebuilds, add `ui_localize = 0` in `hand_gesture.txt` to disable Chinese UI localization, and handle UTF-8 BOM config files.
+- Bundle `assets/mesh/README_zh.md` in the release archive, align `config/hand_gesture.example.txt` and README defaults with runtime behavior, and run Windows PowerShell 5.1 installer and PC package checks in release CI.
+
+### Design Rationale
+- Checking device identity, archive completeness, and mesh validity before elevating or writing keeps non-default PC installs, multiple ADB devices, and interrupted installs from leaving partial state.
+- Separating verified default-on firmware from opt-in PICO 4 / 4 Pro Android 10 builds lets non-5.13.7 users try hand-mode coldstart explicitly without risking startup loops on untested PMS layouts.
+- Using `File.Move(string, string, bool)` via reflection avoids referencing `File.Replace` on VD's trimmed Mono runtime while preserving existing preferences if a save fails.
+
+### Notes & Caveats
+- This update changes the Zygisk injector (`arm64-v8a.so`) and capability helper (`classes.dex`), so reboot the headset once after installing.
+- Existing PC Virtual Desktop Streamer `1.34.25.0` battery patches do not need to be re-applied; saved `streaming_limits.txt`, `system_gestures.txt`, and `hand_mesh_fb.bin` are preserved.
+- Verified on PICO 4 Pro / PICO OS 5.13.7 (SELinux Enforcing) with Virtual Desktop `1.34.25.0` (`10728`) using Windows PowerShell 5.1 over wireless ADB.
+
 ## 1.3.0 — 2026-12-01
 
 ### Changes & Fixes
