@@ -2,6 +2,25 @@
 
 English | [简体中文](CHANGELOG_zh.md)
 
+## 1.3.2 — 2026-12-04
+
+### Changes & Fixes
+- Fix Zygisk injection failing under ReZygisk (`v1.0.0` / `515-333d423` and `main`) on non-USAP launches (`nativeForkAndSpecialize`): ReZygisk's `api_exempt_fd(int)` returns `void` instead of `bool`, causing `api->exemptFd(fd)` to read the uninitialized return register (`w0`) and reject even file descriptors.
+- Replace cross-specialization payload FD carrying and `api->exemptFd()` with memory-based payload staging in `zygisk/jni/module.cpp`:
+  - Read present payload files into memory during `preAppSpecialize` (`O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK`, validating regular files, non-empty required/mesh payloads, exact-size EOF, 16 MiB per-file cap, and 32 MiB per-launch budget) and close every module FD immediately.
+  - Write buffered payloads atomically in `postAppSpecialize` (`mkostemp(..., O_CLOEXEC)` + `rename`), use atomic no-overwrite `link()` + `unlink()` for `hand_mesh_fb.bin` without ever unlinking an existing user mesh, and free all staged buffers on every exit path.
+  - Preserve the primary `dlerror()` across the `__loader_dlopen` anonymous-namespace fallback and keep `RTLD_NOLOAD` handles alive through the fallback call.
+- Harden `zygisk/jni/vd_capability.cpp` and `zygisk/build.ps1`: add `O_NONBLOCK` and size bounds to module/payload opens, scope `-DANDROID_STL=none` + `-fno-threadsafe-statics` cleanly to the Zygisk injector (shrinking `arm64-v8a.so` from ~270 KB to ~29 KB with zero `libc++abi` exports), validate staged payload sizes before packaging, and add freestanding host unit tests (`tools/checks/test_memory_staging.py`).
+
+### Design Rationale
+- Buffering ~426 KB of VD payloads (or ~70 KB for Shell) in memory during `preAppSpecialize` eliminates all reliance on `exemptFd()` and Zygote FD sanitization across Magisk Zygisk, ReZygisk, NeoZygisk, and Zygisk Next, regardless of whether USAP is enabled or disabled.
+- Using `link()` + `unlink()` for `hand_mesh_fb.bin` guarantees an existing or concurrently created user mesh is never overwritten or removed.
+
+### Notes & Caveats
+- This update changes the Zygisk injector (`arm64-v8a.so`), so reboot the headset once after installing.
+- Existing PC Virtual Desktop Streamer `1.34.25.0` battery patches do not need to be re-applied; saved `streaming_limits.txt`, `system_gestures.txt`, and `hand_mesh_fb.bin` are preserved.
+- Verified on PICO 4 Pro / PICO OS 5.13.7 (SELinux Enforcing) with ReZygisk `v1.0.0 (515-333d423-release)` and Virtual Desktop `1.34.25.0` (`10728`) under both default USAP enabled and forced USAP disabled (`nativeForkAndSpecialize`) paths.
+
 ## 1.3.1 — 2026-12-03
 
 ### Changes & Fixes

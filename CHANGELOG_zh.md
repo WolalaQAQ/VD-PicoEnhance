@@ -2,6 +2,25 @@
 
 [English](CHANGELOG.md) | 简体中文
 
+## 1.3.2 — 2026-12-04
+
+### 变更与修复
+- 修复在 ReZygisk（`v1.0.0` / `515-333d423` 及当前 `main`）下，应用走非 USAP 启动路径（`nativeForkAndSpecialize`）时因 ABI 差异导致注入跳过的问题：ReZygisk 的 `api_exempt_fd(int)` 返回 `void` 而非 `bool`，导致调用 `api->exemptFd(fd)` 时读取未设置的返回值寄存器（`w0`），遇到偶数文件描述符即误判失败。
+- 将 `zygisk/jni/module.cpp` 的载荷暂存全面重构为内存暂存，彻底移除 `api->exemptFd()` 与跨特化文件描述符传递：
+  - 在 `preAppSpecialize` 阶段以 `O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK` 打开并校验载荷（普通文件、必填及内置网格非空、精确长度 EOF、单文件 16 MiB 上限与单次启动 32 MiB 总预算），完整读入堆内存后立即关闭所有模块 FD。
+  - 在 `postAppSpecialize` 阶段以 `mkostemp(..., O_CLOEXEC)` + `rename` 原子落盘；对 `hand_mesh_fb.bin` 改用 `link()` + `unlink()` 原子无覆盖安装且绝不删除已有用户网格；每条成功/错误退出路径均立即释放缓冲。
+  - 在 `__loader_dlopen` 匿名命名空间回退期间保留初始 `dlerror()` 并保持 `RTLD_NOLOAD` 句柄存活至调用结束。
+- 加固 `zygisk/jni/vd_capability.cpp` 与 `zygisk/build.ps1`：为模块文件读取补齐 `O_NONBLOCK` 与大小上限校验；将 `-DANDROID_STL=none` 与 `-fno-threadsafe-statics` 精准限定于 Zygisk 注入器（`arm64-v8a.so` 从约 270 KB 精简至约 29 KB，零 `libc++abi` 导出）；打包前强制校验载荷大小上限，并新增内存暂存主机单元测试（`tools/checks/test_memory_staging.py`）。
+
+### 设计理由
+- 在 `preAppSpecialize` 阶段直接缓冲约 426 KB 的 VD 载荷（Shell 仅约 70 KB），可彻底摆脱对 `exemptFd()` 与 Zygote FD 清理机制的依赖，无论设备处于 Magisk 内置 Zygisk、ReZygisk、NeoZygisk 还是开启/关闭 USAP 池，均能保持一致行为。
+- 对 `hand_mesh_fb.bin` 使用 `link()` + `unlink()` 原子无覆盖发布，确保用户自定义网格在任何并发或缺少内置网格场景下都不会被覆盖或误删。
+
+### 注意事项
+- 本次更新涉及 Zygisk 注入器（`arm64-v8a.so`），安装后需重启一次头显使其生效。
+- PC 端 Virtual Desktop Streamer `1.34.25.0` 的手柄电量补丁无需重复修补；头显已保存的 `streaming_limits.txt`、`system_gestures.txt` 与 `hand_mesh_fb.bin` 会自动保留。
+- 已在 PICO 4 Pro / PICO OS 5.13.7（SELinux Enforcing）、ReZygisk `v1.0.0 (515-333d423-release)` 与 Virtual Desktop `1.34.25.0`（`10728`）上，于默认开启 USAP 与强制关闭 USAP（`nativeForkAndSpecialize`）双路径实机验证通过。
+
 ## 1.3.1 — 2026-12-03
 
 ### 变更与修复
