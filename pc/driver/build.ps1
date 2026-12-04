@@ -10,6 +10,10 @@ if (-not $OutputPath) { $OutputPath = Join-Path $PSScriptRoot 'build' }
 $out = [IO.Path]::GetFullPath($OutputPath)
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $headerSha = 'e9dc0565e31305023d43a4110ee0bf6e4916e05cb592b3f58e01c80dd41e52aa'
+if (-not $OpenVRHeader -and $env:OPENVR_ROOT) {
+    $localHeader = Join-Path $env:OPENVR_ROOT 'headers/openvr_driver.h'
+    if (Test-Path -LiteralPath $localHeader -PathType Leaf) { $OpenVRHeader = $localHeader }
+}
 if (-not $OpenVRHeader) {
     $OpenVRHeader = Join-Path $out 'openvr_driver.h'
     if (-not (Test-Path -LiteralPath $OpenVRHeader)) {

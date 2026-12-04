@@ -33,7 +33,7 @@ mod/
 │   ├── vdhs_caps.c               运行时眼动 / 面捕能力门控
 │   ├── vdhs_sym.c                xDL 已映射符号解析适配器（两个 .so 共用）
 │   ├── vdhs_shell.c              PICO Shell 手势屏蔽接收端（libvdhs_shell.so）
-│   ├── third_party/shadowhook-2.0.1/  内置 ShadowHook 2.0.1 与 xDL
+│   ├── third_party/shadowhook/   ShadowHook 2.0.1 与 xDL（Git 子模块）
 │   └── CMakeLists.txt
 └── tools/
     └── bump_mvid.cs              为本地 redirect 产物更新 MVID 的辅助脚本

@@ -1,0 +1,3 @@
+[submodule "mod/native/third_party/shadowhook"]
+	path = mod/native/third_party/shadowhook
+	url = https://github.com/WolalaQAQ/shadowhook-static.git

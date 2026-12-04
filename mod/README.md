@@ -33,7 +33,7 @@ mod/
 │   ├── vdhs_caps.c               Runtime eye-gaze / face capability gating
 │   ├── vdhs_sym.c                Thin xDL mapped-symbol resolver (shared by both .so libs)
 │   ├── vdhs_shell.c              PICO Shell gesture-suppression receiver (libvdhs_shell.so)
-│   ├── third_party/shadowhook-2.0.1/  Vendored ShadowHook 2.0.1 + xDL
+│   ├── third_party/shadowhook/   ShadowHook 2.0.1 + xDL (Git submodule)
 │   └── CMakeLists.txt
 └── tools/
     └── bump_mvid.cs              Helper to bump the MVID of a local redirect artifact

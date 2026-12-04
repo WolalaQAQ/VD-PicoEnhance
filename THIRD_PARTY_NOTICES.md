@@ -18,11 +18,11 @@ below and in `assets/mesh/README.md`.
 
 ## ShadowHook 2.0.1
 
-- Path: `mod/native/third_party/shadowhook-2.0.1/`
+- Path: `mod/native/third_party/shadowhook/` (Git submodule)
+- Packaging repo: <https://github.com/WolalaQAQ/shadowhook-static> (tag `v2.0.1-static.1`, pinned commit `b9168ca49bcf06b74fac95ee161ba44448cc9632`)
 - Upstream: <https://github.com/bytedance/android-inline-hook> (tag `v2.0.1`)
-- License: MIT (see `mod/native/third_party/shadowhook-2.0.1/LICENSE`)
-- Notes: vendored source, built as a static library. One local change is
-  documented in `mod/native/third_party/shadowhook-2.0.1/VENDOR.txt`.
+- License: MIT (see `mod/native/third_party/shadowhook/LICENSE`)
+- Notes: static CMake packaging of upstream `v2.0.1`; minimal patches (static linker-monitor guard and `bytesig.c` `SIG_DFL`/`SIG_IGN` signal-chaining fix) are documented in `mod/native/third_party/shadowhook/README.md`.
 
 ShadowHook bundles two more MIT/BSD-style projects inside `cpp/third_party/`
 (`xdl` and `linux_syscall_support`); their license files are preserved in place.

@@ -183,7 +183,7 @@ class CapsPolicyTests(unittest.TestCase):
         self.assertEqual(len(expected), len(CASES) + 16)
 
     def test_native_files_compile_without_warnings(self):
-        include = NATIVE / "third_party/shadowhook-2.0.1/cpp/include"
+        include = NATIVE / "third_party/shadowhook/cpp/include"
         for name in ("vdhs_caps.c", "vdhs_layer.c", "vdhs_hand.c"):
             with self.subTest(file=name):
                 completed = subprocess.run([str(CLANG), *FLAGS, "-I", str(include), "-fsyntax-only", str(NATIVE / name)],

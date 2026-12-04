@@ -16,7 +16,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = ROOT / 'mod/native'
-XDL = NATIVE / 'third_party/shadowhook-2.0.1/cpp/third_party/xdl'
+XDL = NATIVE / 'third_party/shadowhook/cpp/third_party/xdl'
 SDK = Path(os.environ.get('ANDROID_SDK_ROOT') or os.environ.get('ANDROID_HOME')
            or (ROOT / 'tools/sdk-path.txt').read_text(encoding='utf-8').strip())
 NDK = Path(os.environ.get('ANDROID_NDK_HOME', SDK / 'ndk/26.1.10909125'))

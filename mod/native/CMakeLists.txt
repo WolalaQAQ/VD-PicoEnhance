@@ -9,23 +9,18 @@
 cmake_minimum_required(VERSION 3.22)
 project(vdhs_native C ASM)
 
-# ShadowHook 2.0.1, vendored source, static (see third_party/shadowhook-2.0.1/VENDOR.txt).
-set(SH_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/shadowhook-2.0.1/cpp)
-file(GLOB SH_SRC
-    ${SH_DIR}/*.c
-    ${SH_DIR}/arch/arm64/*.c
-    ${SH_DIR}/arch/arm64/*.S
-    ${SH_DIR}/common/*.c
-    ${SH_DIR}/third_party/*/*.c)
-list(FILTER SH_SRC EXCLUDE REGEX ".*/sh_jni\\.c$")   # no Java API, and it defines JNI_OnLoad
-add_library(shadowhook_static STATIC ${SH_SRC})
-set_target_properties(shadowhook_static PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)
-target_compile_definitions(shadowhook_static PRIVATE VDHS_SHADOWHOOK_NO_LINKER_MONITOR)
-target_compile_options(shadowhook_static PRIVATE -Os -fPIC -ffunction-sections -fdata-sections -w)
-target_include_directories(shadowhook_static
-    PRIVATE ${SH_DIR} ${SH_DIR}/arch/arm64 ${SH_DIR}/common
-            ${SH_DIR}/third_party/xdl ${SH_DIR}/third_party/bsd ${SH_DIR}/third_party/lss
-    PUBLIC  ${SH_DIR}/include)
+# ShadowHook 2.0.1 (Git submodule: WolalaQAQ/shadowhook-static).
+set(SH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/shadowhook")
+if(NOT EXISTS "${SH_ROOT}/CMakeLists.txt")
+    message(FATAL_ERROR
+        "ShadowHook submodule not found at '${SH_ROOT}'. "
+        "Run 'git submodule update --init mod/native/third_party/shadowhook'.")
+endif()
+set(SHADOWHOOK_STATIC_NO_LINKER_MONITOR ON CACHE BOOL "" FORCE)
+set(SHADOWHOOK_STATIC_NO_ELF_GAP OFF CACHE BOOL "" FORCE)
+set(SHADOWHOOK_STATIC_HIDDEN_VISIBILITY ON CACHE BOOL "" FORCE)
+set(SHADOWHOOK_STATIC_OPT_FLAG "-Os" CACHE STRING "" FORCE)
+add_subdirectory("${SH_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/shadowhook" EXCLUDE_FROM_ALL)
 
 add_library(vdhs SHARED vdhs_mark.c vdhs_payload.c vdhs_layer.c vdhs_hand.c vdhs_pt.c vdhs_caps.c vdhs_sym.c vdhs_battery.c)
 set_target_properties(vdhs PROPERTIES
@@ -35,14 +30,12 @@ set_target_properties(vdhs PROPERTIES
 target_compile_options(vdhs PRIVATE -O2 -fPIC -Wall -Wextra -Wno-unused-parameter)
 target_link_options(vdhs PRIVATE "-Wl,-soname,libvdhs.so" "-Wl,--exclude-libs,ALL" "-Wl,--gc-sections"
     "-Wl,-z,max-page-size=16384")
-target_link_libraries(vdhs PRIVATE shadowhook_static log dl)
-target_include_directories(vdhs PRIVATE ${SH_DIR}/third_party/xdl)
+target_link_libraries(vdhs PRIVATE shadowhook::static shadowhook::xdl_headers log dl)
 
 # No runtime-service payload: suppression only changes the Shell's per-app rule.
 add_library(vdhs_shell SHARED vdhs_shell.c vdhs_sym.c)
 set_target_properties(vdhs_shell PROPERTIES OUTPUT_NAME "vdhs_shell" PREFIX "lib" C_STANDARD 11)
 target_compile_options(vdhs_shell PRIVATE -O2 -fPIC -Wall -Wextra -Wno-unused-parameter)
-target_include_directories(vdhs_shell PRIVATE ${SH_DIR}/third_party/xdl)
 target_link_options(vdhs_shell PRIVATE "-Wl,-soname,libvdhs_shell.so" "-Wl,--exclude-libs,ALL" "-Wl,--gc-sections"
     "-Wl,-z,max-page-size=16384")
-target_link_libraries(vdhs_shell PRIVATE shadowhook_static log dl)
+target_link_libraries(vdhs_shell PRIVATE shadowhook::static shadowhook::xdl_headers log dl)

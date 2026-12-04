@@ -240,13 +240,13 @@ flowchart LR
 
 ### 从源码构建
 
-**构建环境（Windows x64）：** PowerShell（`pwsh`）、.NET SDK、JDK 17（设置 `JAVA_HOME` 或写入不跟踪的 `tools/jdk-path.txt`），以及 Android SDK（设置 `ANDROID_SDK_ROOT` / `ANDROID_HOME` 或写入 `tools/sdk-path.txt`），包含 **NDK 26.1.10909125**、**CMake 3.22.1**、**Android Platform 35** 和 **Build-Tools 35.0.0**。
+**构建环境（Windows x64）：** 使用 `git clone --recursive` 克隆（或执行 `git submodule update --init` 拉取 `mod/native/third_party/shadowhook`），PowerShell（`pwsh`）、.NET SDK、JDK 17（设置 `JAVA_HOME` 或写入不跟踪的 `tools/jdk-path.txt`），以及 Android SDK（设置 `ANDROID_SDK_ROOT` / `ANDROID_HOME` 或写入 `tools/sdk-path.txt`），包含 **NDK 26.1.10909125**、**CMake 3.22.1**、**Android Platform 35** 和 **Build-Tools 35.0.0**。
 
 ```powershell
 # 1. 构建原生载荷、托管 mod、启动助手并打包 Magisk 模块（zygisk/dist/vdhs_zygisk.zip）
 pwsh -File zygisk/build.ps1 -Pack
 
-# 2. 构建 PC 电量载荷（首次下载固定版本的 OpenVR 2.12.14 头文件；离线可用 -OpenVRHeader <文件>）
+# 2. 构建 PC 电量载荷（优先读取 OPENVR_ROOT，未设置时自动下载并校验 OpenVR 2.12.14 头文件；离线可用 -OpenVRHeader <文件>）
 pwsh -File pc/driver/build.ps1
 
 # 3. 组装完整 Release 整合包（VD-PicoEnhance-v<版本号>.zip 与 SHA256SUMS.txt）

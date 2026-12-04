@@ -240,13 +240,13 @@ For full component details, hook tables, and protocol design, see [`docs/ARCHITE
 
 ### Build from Source
 
-**Build prerequisites (Windows x64):** PowerShell (`pwsh`), .NET SDK, JDK 17 (`JAVA_HOME` or untracked `tools/jdk-path.txt`), and Android SDK (`ANDROID_SDK_ROOT` / `ANDROID_HOME` or untracked `tools/sdk-path.txt`) containing **NDK 26.1.10909125**, **CMake 3.22.1**, **Android Platform 35**, and **Build-Tools 35.0.0**.
+**Build prerequisites (Windows x64):** Clone with `git clone --recursive` (or run `git submodule update --init` to fetch `mod/native/third_party/shadowhook`), PowerShell (`pwsh`), .NET SDK, JDK 17 (`JAVA_HOME` or untracked `tools/jdk-path.txt`), and Android SDK (`ANDROID_SDK_ROOT` / `ANDROID_HOME` or untracked `tools/sdk-path.txt`) containing **NDK 26.1.10909125**, **CMake 3.22.1**, **Android Platform 35**, and **Build-Tools 35.0.0**.
 
 ```powershell
 # 1. Build native payload, managed mod, coldstart helper, and Magisk ZIP (zygisk/dist/vdhs_zygisk.zip)
 pwsh -File zygisk/build.ps1 -Pack
 
-# 2. Build PC battery capsule (downloads pinned OpenVR 2.12.14 header on first run; pass -OpenVRHeader <file> offline)
+# 2. Build PC battery capsule (uses OPENVR_ROOT if set, otherwise downloads pinned OpenVR 2.12.14 header; pass -OpenVRHeader <file> offline)
 pwsh -File pc/driver/build.ps1
 
 # 3. Assemble the complete release bundle (VD-PicoEnhance-v<version>.zip + SHA256SUMS.txt)
