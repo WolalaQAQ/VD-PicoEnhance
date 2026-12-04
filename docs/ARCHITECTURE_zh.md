@@ -37,13 +37,13 @@ flowchart LR
 
 注入器使用不依赖 C++ STL（`APP_STL=none`）的 C/C++ 编写，匹配 `VirtualDesktop.Android`、`com.picoxr.xrshell`（仅完整模式 `2`）和 `system_server`（用于启动能力助手）：
 
-- **暂存（Staging）**：在 `preAppSpecialize` 阶段打开载荷文件描述符；当 `args->fds_to_ignore` 非空时调用 `api->exemptFd()` 放行（Android USAP 池启动时 `fds_to_ignore` 为空，ReZygisk / NeoZygisk 等独立 Zygisk 实现在此时会拒绝 `exemptFd()`，因此跳过该调用），随后将文件原子复制到 `<app_data>/vdhs/`，并保留用户已有的 `hand_mesh_fb.bin`。
+- **暂存（Staging）**：在 `preAppSpecialize` 阶段将存在的载荷文件直接读入内存缓冲区（使用 `O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK`，校验普通文件、必需载荷及内置网格非空、单文件 16 MiB 上限 / 单次启动 32 MiB 总预算及精确长度 EOF）并立即关闭所有文件描述符，不携带任何模块 FD 跨越进程特化，也不调用 `api->exemptFd()`（彻底规避 Magisk、ReZygisk、NeoZygisk 之间 `exemptFd()` ABI 与 USAP 行为差异）。随后在 `postAppSpecialize` 阶段通过 `mkostemp(..., O_CLOEXEC)` + `rename`（对 `hand_mesh_fb.bin` 采用 `link` + `unlink` 原子无覆盖写入且绝不删除已有用户网格）将内存缓冲原子写入 `<app_data>/vdhs/`，清理已移除的可选文件，并在每条退出路径上释放全部缓冲区。
 - **链接器命名空间回退**：对暂存后的 `.so` 调用 `dlopen()`。若独立 Zygisk 将模块库从链接器 `soinfo` 列表中隐藏，导致普通 `dlopen()` 因匿名命名空间限制而失败，`open_payload_library()` 会改用 bionic 的 `__loader_dlopen`，以默认命名空间调用方（`liblog.so` 中的 `__android_log_print`）加载载荷，保持 `dladdr()` 路径和 xDL 符号解析正常工作。
 - **原生符号解析（`mod/native/vdhs_sym.c`）**：`libvdhs.so` 与 `libvdhs_shell.so` 共用一层封装在内置 xDL（`mod/native/third_party/shadowhook-2.0.1/`）之上的符号适配器。每批符号查找仅针对单个已映射库，不会强制加载无关库，也不跨 runtime 重载缓存句柄。
 
 ### 1.2 PICO Shell 手势接收端（`libvdhs_shell.so`）
 
-在完整模式（`2`）下，`com.picoxr.xrshell` 进程特化时注入器仅保留载荷描述符，随后拉起独立后台线程等待 `sys.boot_completed=1`，待系统启动完成后再暂存并安装 `libvdhs_shell.so` 的 hook。
+在完整模式（`2`）下，`com.picoxr.xrshell` 进程特化时注入器仅在内存中暂存 `libvdhs_shell.so` 字节缓冲（不保留任何打开的文件描述符），随后拉起独立后台线程等待 `sys.boot_completed=1`，待系统启动完成后再写入、释放缓冲并安装 `libvdhs_shell.so` 的 hook。
 
 - Virtual Desktop 的**输入 → 屏蔽系统手势**复选框是唯一开关，将 `0` 或 `1` 写入 `<app_data>/vdhs/system_gestures.txt`。
 - `sys.boot_completed=1` 之后，`zygisk/service.sh` 每秒轮询该文件，仅在值变化时更新系统属性 `vdhs.system_gestures`。

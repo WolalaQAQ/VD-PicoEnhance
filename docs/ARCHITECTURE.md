@@ -37,13 +37,13 @@ flowchart LR
 
 The injector is written in C/C++ with no C++ STL (`APP_STL=none`). It matches `VirtualDesktop.Android`, `com.picoxr.xrshell` (full mode `2` only), and `system_server` (for the startup capability helper):
 
-- **Staging**: Opens payload file descriptors in `preAppSpecialize`, exempts them via `api->exemptFd()` when `args->fds_to_ignore` is non-null (skipping `exemptFd()` for Android USAP launches where `fds_to_ignore` is null and standalone Zygisk implementations such as ReZygisk/NeoZygisk reject it), copies files atomically into `<app_data>/vdhs/`, and preserves any existing `hand_mesh_fb.bin`.
+- **Staging**: Reads present payload files into memory during `preAppSpecialize` (using `O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK`, verifying regular files, non-empty required/mesh payloads, a 16 MiB per-file cap / 32 MiB per-launch budget, and exact-size EOF) and closes every descriptor immediately so no module FDs survive across specialization and `api->exemptFd()` is never called (eliminating Zygisk `exemptFd()` ABI and USAP differences across Magisk, ReZygisk, and NeoZygisk). In `postAppSpecialize`, writes buffered payloads atomically (`mkostemp(..., O_CLOEXEC)` + `rename`, or atomic no-overwrite `link` + `unlink` for `hand_mesh_fb.bin`) into `<app_data>/vdhs/`, unlinks stale absent optionals (never unlinking `hand_mesh_fb.bin`), and frees all staged buffers on every path.
 - **Linker namespace fallback**: Calls `dlopen()` on the staged `.so`. If standalone Zygisk hides the module library from the linker `soinfo` list and plain `dlopen()` is blocked by the anonymous namespace, `open_payload_library()` retries through bionic's `__loader_dlopen` using a default-namespace caller (`__android_log_print` from `liblog.so`), keeping `dladdr()` paths and xDL symbol resolution intact.
 - **Native symbol resolution (`mod/native/vdhs_sym.c`)**: Both `libvdhs.so` and `libvdhs_shell.so` resolve symbols through a thin adapter over vendored xDL (`mod/native/third_party/shadowhook-2.0.1/`). Each lookup batch targets one already-mapped library, never force-loads unrelated objects, and never caches handles across runtime reloads.
 
 ### 1.2 PICO Shell Gesture Receiver (`libvdhs_shell.so`)
 
-In full mode (`2`), the injector holds only the payload descriptor when `com.picoxr.xrshell` specializes, then spawns a detached worker that waits for `sys.boot_completed=1` before staging and hooking `libvdhs_shell.so`.
+In full mode (`2`), the injector buffers `libvdhs_shell.so` in memory when `com.picoxr.xrshell` specializes (holding no open file descriptors), then spawns a detached worker that waits for `sys.boot_completed=1` before writing, freeing the buffer, and hooking `libvdhs_shell.so`.
 
 - Virtual Desktop's **Input → Suppress system gestures** checkbox is the sole control. It writes `0` or `1` to `<app_data>/vdhs/system_gestures.txt`.
 - After `sys.boot_completed=1`, `zygisk/service.sh` polls that file once per second and writes the system property `vdhs.system_gestures` only when the value changes.

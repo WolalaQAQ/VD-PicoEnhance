@@ -1,9 +1,11 @@
 // VD-PicoEnhance - Zygisk loader.
 //
-// Thin by design: match the target process, stage the payload
-// files out of the module dir into the app's private data dir, dlopen
-// libvdhs.so and hand control to vdhs_payload_main(). All managed-mod logic
-// lives in VdHsMod.dll; the payload only bridges into Mono.
+// Thin by design: match the target process, read payload files into memory
+// before specialization so no module FDs cross into the app sandbox (avoiding
+// Zygisk exemptFd() ABI/USAP differences), write them atomically into the
+// app's private data dir, dlopen libvdhs.so and hand control to
+// vdhs_payload_main(). All managed-mod logic lives in VdHsMod.dll; the payload
+// only bridges into Mono.
 //
 // Process matching uses the real package name, confirmed from the official
 // APK's AndroidManifest (observed): VirtualDesktop.Android.
@@ -22,10 +24,10 @@
 #include <sys/system_properties.h>
 #include <unistd.h>
 
-#include <cerrno>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #define TAG "vdhs-zygisk"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -34,32 +36,40 @@
 // Observed from the untouched official APK (Virtual Desktop_1.34.22.0.apk).
 static const char* kTargetProcess = "VirtualDesktop.Android";
 static const char* kShellProcess = "com.picoxr.xrshell";
+static constexpr size_t kMaxPayloadFileBytes = 16u * 1024u * 1024u;
+static constexpr size_t kMaxTotalPayloadBytes = 32u * 1024u * 1024u;
+static constexpr size_t kMaxModeFileBytes = 4096u;
 
 // Files staged from <module>/payload/<name> into <app_data_dir>/vdhs/<basename>.
-// Absent optional entries are removed from the stage so backend/config defaults
-// cannot be overridden by a previous installation. The install-if-missing mesh
-// is the exception: a user's existing copy is preserved.
+// Present files are buffered in memory during preAppSpecialize and closed
+// immediately so no module FDs survive across specialization. Absent optional
+// entries are removed from the stage so backend/config defaults cannot be
+// overridden by a previous installation. The install-if-missing mesh is the
+// exception: a user's existing copy is preserved.
 struct StagedFile {
     const char* name;
     bool required;
-    int fd;
     bool install_if_missing;
+    bool present;
+    unsigned char* data;
+    size_t size;
 };
 
 static StagedFile g_files[] = {
-    {"payload/libvdhs.so", true, -1, false},
-    {"payload/VdHsMod.dll", true, -1, false},
-    {"payload/ui_zh.txt", false, -1, false},
-    {"payload/Xenko.OpenXR.patched.dll", false, -1, false},
-    {"payload/0Harmony.dll", false, -1, false},
-    {"payload/backend.txt", false, -1, false},
-    {"payload/mode.txt", false, -1, false},
-    {"payload/hand_mesh_fb.bin", false, -1, true},
+    {"payload/libvdhs.so", true, false, false, nullptr, 0},
+    {"payload/VdHsMod.dll", true, false, false, nullptr, 0},
+    {"payload/ui_zh.txt", false, false, false, nullptr, 0},
+    {"payload/Xenko.OpenXR.patched.dll", false, false, false, nullptr, 0},
+    {"payload/0Harmony.dll", false, false, false, nullptr, 0},
+    {"payload/backend.txt", false, false, false, nullptr, 0},
+    {"payload/mode.txt", false, false, false, nullptr, 0},
+    {"payload/hand_mesh_fb.bin", false, true, false, nullptr, 0},
 };
 static const int g_fileCount = (int)(sizeof(g_files) / sizeof(g_files[0]));
 static StagedFile g_shell_files[] = {
-    {"payload/libvdhs_shell.so", true, -1, false},
+    {"payload/libvdhs_shell.so", true, false, false, nullptr, 0},
 };
+static const int g_shellFileCount = (int)(sizeof(g_shell_files) / sizeof(g_shell_files[0]));
 static StagedFile* g_active = g_files;
 static int g_active_count = g_fileCount;
 
@@ -69,8 +79,14 @@ static bool g_shell = false;
 static int g_mode = 2;
 
 static int read_module_setting(int directory, const char* name, int fallback) {
-    int fd = openat(directory, name, O_RDONLY | O_CLOEXEC);
+    int fd = openat(directory, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) return errno == ENOENT ? fallback : 0;
+    struct stat st {};
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 0 ||
+        static_cast<unsigned long long>(st.st_size) > kMaxModeFileBytes) {
+        close(fd);
+        return 0;
+    }
     FILE* stream = fdopen(fd, "r");
     if (!stream) { close(fd); return 0; }
     int value = vdhs_config_read(stream, fallback);
@@ -84,81 +100,191 @@ static const char* base_name(const char* path) {
     return slash ? slash + 1 : path;
 }
 
-static bool copy_fd_to_file(int fd, const char* dst) {
-    if (lseek(fd, 0, SEEK_SET) < 0) return false;
+static void release_staged_entries(StagedFile* files, int count) {
+    for (int i = 0; i < count; i++) {
+        free(files[i].data);
+        files[i].data = nullptr;
+        files[i].size = 0;
+        files[i].present = false;
+    }
+}
+
+static void release_staged_buffers() {
+    release_staged_entries(g_files, g_fileCount);
+    release_staged_entries(g_shell_files, g_shellFileCount);
+}
+
+static bool read_fd_to_buffer(int fd, size_t expected_size, unsigned char** out_data, size_t* out_size) {
+    *out_data = nullptr;
+    *out_size = 0;
+    if (expected_size > kMaxPayloadFileBytes) {
+        errno = EFBIG;
+        return false;
+    }
+    unsigned char* buf = nullptr;
+    if (expected_size > 0) {
+        buf = static_cast<unsigned char*>(malloc(expected_size));
+        if (!buf) {
+            errno = ENOMEM;
+            return false;
+        }
+        size_t off = 0;
+        while (off < expected_size) {
+            ssize_t n = read(fd, buf + off, expected_size - off);
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0) {
+                int err = errno;
+                free(buf);
+                errno = err;
+                return false;
+            }
+            if (n == 0) {
+                free(buf);
+                errno = EIO;
+                return false;
+            }
+            off += static_cast<size_t>(n);
+        }
+    }
+    // Verify EOF so a file that grew after fstat() is rejected instead of truncated.
+    unsigned char extra = 0;
+    for (;;) {
+        ssize_t n = read(fd, &extra, 1);
+        if (n < 0 && errno == EINTR) continue;
+        if (n == 0) break;
+        int err = n < 0 ? errno : EIO;
+        free(buf);
+        errno = err;
+        return false;
+    }
+    *out_data = buf;
+    *out_size = expected_size;
+    return true;
+}
+
+static bool load_staged_sources(int dir) {
+    release_staged_buffers();
+    size_t total_bytes = 0;
+    for (int i = 0; i < g_active_count; i++) {
+        int fd = openat(dir, g_active[i].name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        if (fd < 0) {
+            if (errno == ENOENT && !g_active[i].required) {
+                LOGI("stage: optional %s not present", g_active[i].name);
+                continue;
+            }
+            LOGE("stage open %s: %s", g_active[i].name, strerror(errno));
+            release_staged_buffers();
+            return false;
+        }
+        struct stat st {};
+        if (fstat(fd, &st) != 0) {
+            LOGE("stage stat %s: %s", g_active[i].name, strerror(errno));
+            close(fd);
+            release_staged_buffers();
+            return false;
+        }
+        bool must_be_non_empty = g_active[i].required || g_active[i].install_if_missing;
+        if (!S_ISREG(st.st_mode) || st.st_size < 0 ||
+            (must_be_non_empty && st.st_size == 0) ||
+            static_cast<unsigned long long>(st.st_size) > kMaxPayloadFileBytes ||
+            static_cast<unsigned long long>(st.st_size) > kMaxTotalPayloadBytes - total_bytes) {
+            LOGE("stage: invalid payload file %s (size=%lld)", g_active[i].name, (long long)st.st_size);
+            close(fd);
+            release_staged_buffers();
+            return false;
+        }
+        unsigned char* data = nullptr;
+        size_t size = 0;
+        bool ok = read_fd_to_buffer(fd, static_cast<size_t>(st.st_size), &data, &size);
+        int read_err = ok ? 0 : errno;
+        close(fd);
+        if (!ok) {
+            LOGE("stage read %s: %s", g_active[i].name, strerror(read_err));
+            release_staged_buffers();
+            return false;
+        }
+        total_bytes += size;
+        g_active[i].data = data;
+        g_active[i].size = size;
+        g_active[i].present = true;
+        LOGI("stage: buffered %s (%zu bytes)", g_active[i].name, size);
+    }
+    return true;
+}
+
+static bool write_buffer_to_file(
+    const unsigned char* data, size_t size, const char* dst, bool no_overwrite, bool* out_existed) {
+    if (out_existed) *out_existed = false;
     char tmp[1280];
     int len = snprintf(tmp, sizeof tmp, "%s.XXXXXX", dst);
-    if (len < 0 || (size_t)len >= sizeof tmp) { errno = ENAMETOOLONG; return false; }
-    int out = mkstemp(tmp);
+    if (len < 0 || static_cast<size_t>(len) >= sizeof tmp) {
+        errno = ENAMETOOLONG;
+        return false;
+    }
+    int out = mkostemp(tmp, O_CLOEXEC);
     if (out < 0) return false;
-    char buf[65536];
     bool ok = true;
-    for (;;) {
-        ssize_t n = read(fd, buf, sizeof buf);
-        if (n == 0) break;
-        if (n < 0 && errno == EINTR) continue;
-        if (n < 0) { ok = false; break; }
-        ssize_t off = 0;
-        while (off < n) {
-            ssize_t w = write(out, buf + off, (size_t)(n - off));
-            if (w < 0 && errno == EINTR) continue;
-            if (w <= 0) { if (w == 0) errno = EIO; ok = false; break; }
-            off += w;
+    size_t off = 0;
+    while (off < size) {
+        ssize_t w = write(out, data + off, size - off);
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) {
+            if (w == 0) errno = EIO;
+            ok = false;
+            break;
         }
-        if (!ok) break;
+        off += static_cast<size_t>(w);
     }
     int error = ok ? 0 : errno;
-    if (close(out) != 0 && ok) { error = errno; ok = false; }
-    if (ok && rename(tmp, dst) != 0) { error = errno; ok = false; }
+    if (close(out) != 0 && ok) {
+        error = errno;
+        ok = false;
+    }
+    if (ok) {
+        if (no_overwrite) {
+            if (link(tmp, dst) != 0) {
+                if (errno == EEXIST) {
+                    if (out_existed) *out_existed = true;
+                } else {
+                    error = errno;
+                    ok = false;
+                }
+            }
+            // Temp name is always removed after link() attempt (whether linked or EEXIST).
+            unlink(tmp);
+        } else if (rename(tmp, dst) != 0) {
+            error = errno;
+            ok = false;
+        }
+    }
     if (!ok) {
-        unlink(tmp);
+        if (!no_overwrite) unlink(tmp);
         errno = error;
     }
     return ok;
 }
 
-static void close_staged_fds() {
-    for (int i = 0; i < g_active_count; i++) {
-        if (g_active[i].fd >= 0) close(g_active[i].fd);
-        g_active[i].fd = -1;
-    }
-}
-
-static void* open_payload_library(const char* path) {
-    void* handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
-    if (handle) return handle;
-    // Standalone Zygisk implementations (e.g. ReZygisk) hide module libraries from
-    // the linker soinfo list, so plain dlopen() falls back to the isolated anonymous
-    // namespace and rejects app data paths. Retry through bionic's __loader_dlopen
-    // using a default-namespace caller (liblog) so the payload loads in the default
-    // linker namespace just as it does under built-in Zygisk.
-    using LoaderDlopen = void* (*)(const char*, int, const void*);
-    void* libdl = dlopen("libdl.so", RTLD_LAZY | RTLD_NOLOAD);
-    void* liblog = dlopen("liblog.so", RTLD_LAZY | RTLD_NOLOAD);
-    auto loader_dlopen = reinterpret_cast<LoaderDlopen>(
-        dlsym(libdl ? libdl : RTLD_DEFAULT, "__loader_dlopen"));
-    const void* caller = liblog ? dlsym(liblog, "__android_log_print") : nullptr;
-    if (liblog) dlclose(liblog);
-    if (libdl) dlclose(libdl);
-    if (!loader_dlopen || !caller) return nullptr;
-    return loader_dlopen(path, RTLD_NOW | RTLD_GLOBAL, caller);
-}
-
-static void stage_payload(const char* dir, JavaVM* vm) {
+static bool flush_staged_files(const char* dir, int* out_staged) {
     if (mkdir(dir, 0700) != 0 && errno != EEXIST) {
         LOGE("mkdir %s: %s", dir, strerror(errno));
-        close_staged_fds();
-        return;
+        release_staged_buffers();
+        return false;
     }
 
     int staged = 0;
     bool stage_ok = true;
     for (int i = 0; i < g_active_count; i++) {
         char dst[1200];
-        snprintf(dst, sizeof dst, "%s/%s", dir, base_name(g_active[i].name));
+        int dst_len = snprintf(dst, sizeof dst, "%s/%s", dir, base_name(g_active[i].name));
+        if (dst_len < 0 || static_cast<size_t>(dst_len) >= sizeof dst) {
+            LOGE("stage: destination path too long for %s", g_active[i].name);
+            stage_ok = false;
+            break;
+        }
         if (g_active[i].install_if_missing) {
-            // Install the bundled mesh on first launch; keep a user's own mesh on upgrade.
-            struct stat st;
+            // Install the bundled mesh on first launch; never unlink or overwrite a user's mesh.
+            if (!g_active[i].present) continue;
+            struct stat st {};
             if (lstat(dst, &st) == 0) {
                 if (!S_ISREG(st.st_mode)) {
                     LOGE("stage: existing mesh is not a regular file: %s", dst);
@@ -173,14 +299,32 @@ static void stage_payload(const char* dir, JavaVM* vm) {
                 stage_ok = false;
                 break;
             }
+            bool existed = false;
+            if (!write_buffer_to_file(g_active[i].data, g_active[i].size, dst, true, &existed)) {
+                LOGE("stage write %s: %s", dst, strerror(errno));
+                stage_ok = false;
+                break;
+            }
+            if (existed) {
+                struct stat race_st {};
+                if (lstat(dst, &race_st) != 0 || !S_ISREG(race_st.st_mode)) {
+                    LOGE("stage: existing mesh is not a regular file: %s", dst);
+                    stage_ok = false;
+                    break;
+                }
+                LOGI("stage: preserving existing %s", dst);
+            } else {
+                staged++;
+            }
+            continue;
         }
-        if (g_active[i].fd < 0) {
+        if (!g_active[i].present) {
             if (unlink(dst) != 0 && errno != ENOENT) {
                 LOGE("stage remove %s: %s", dst, strerror(errno));
                 stage_ok = false;
                 break;
             }
-        } else if (copy_fd_to_file(g_active[i].fd, dst)) {
+        } else if (write_buffer_to_file(g_active[i].data, g_active[i].size, dst, false, nullptr)) {
             staged++;
         } else {
             LOGE("stage write %s: %s", dst, strerror(errno));
@@ -188,12 +332,53 @@ static void stage_payload(const char* dir, JavaVM* vm) {
             break;
         }
     }
-    close_staged_fds();
-    if (!stage_ok) { LOGE("payload staging failed; injection skipped"); return; }
+    release_staged_buffers();
+    if (out_staged) *out_staged = staged;
+    return stage_ok;
+}
+
+static void* open_payload_library(const char* path) {
+    void* handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+    if (handle) return handle;
+    // Standalone Zygisk implementations (e.g. ReZygisk) hide module libraries from
+    // the linker soinfo list, so plain dlopen() falls back to the isolated anonymous
+    // namespace and rejects app data paths. Retry through bionic's __loader_dlopen
+    // using a default-namespace caller (liblog) so the payload loads in the default
+    // linker namespace just as it does under built-in Zygisk.
+    const char* primary_err = dlerror();
+    char primary_copy[256] = {};
+    if (primary_err) snprintf(primary_copy, sizeof primary_copy, "%s", primary_err);
+
+    using LoaderDlopen = void* (*)(const char*, int, const void*);
+    void* libdl = dlopen("libdl.so", RTLD_LAZY | RTLD_NOLOAD);
+    void* liblog = dlopen("liblog.so", RTLD_LAZY | RTLD_NOLOAD);
+    auto loader_dlopen = reinterpret_cast<LoaderDlopen>(
+        dlsym(libdl ? libdl : RTLD_DEFAULT, "__loader_dlopen"));
+    const void* caller = liblog ? dlsym(liblog, "__android_log_print") : nullptr;
+    if (loader_dlopen && caller) {
+        handle = loader_dlopen(path, RTLD_NOW | RTLD_GLOBAL, caller);
+    } else {
+        LOGE("dlopen fallback unavailable (primary: %s)", primary_copy[0] ? primary_copy : "unknown");
+    }
+    if (liblog) dlclose(liblog);
+    if (libdl) dlclose(libdl);
+    return handle;
+}
+
+static void stage_payload(const char* dir, JavaVM* vm) {
+    int staged = 0;
+    if (!flush_staged_files(dir, &staged)) {
+        LOGE("payload staging failed; injection skipped");
+        return;
+    }
     LOGI("postAppSpecialize: staged %d file(s) into %s", staged, dir);
 
     char payload[1200];
-    snprintf(payload, sizeof payload, "%s/%s", dir, g_shell ? "libvdhs_shell.so" : "libvdhs.so");
+    int payload_len = snprintf(payload, sizeof payload, "%s/%s", dir, g_shell ? "libvdhs_shell.so" : "libvdhs.so");
+    if (payload_len < 0 || static_cast<size_t>(payload_len) >= sizeof payload) {
+        LOGE("payload path too long");
+        return;
+    }
     void* handle = open_payload_library(payload);
     if (!handle) { LOGE("dlopen %s failed: %s", payload, dlerror()); return; }
 
@@ -238,6 +423,7 @@ public:
     }
 
     void preAppSpecialize(zygisk::AppSpecializeArgs* args) override {
+        release_staged_buffers();
         g_target = false;
         g_sources_ok = false;
         g_shell = false;
@@ -273,45 +459,10 @@ public:
         g_target = true;
         g_shell = shell;
         g_active = shell ? g_shell_files : g_files;
-        g_active_count = shell ? (int)(sizeof g_shell_files / sizeof g_shell_files[0]) : g_fileCount;
+        g_active_count = shell ? g_shellFileCount : g_fileCount;
         LOGI("preAppSpecialize: target process %s", shell ? kShellProcess : kTargetProcess);
 
-        g_sources_ok = true;
-        for (int i = 0; i < g_active_count; i++) {
-            int fd = openat(dir, g_active[i].name, O_RDONLY | O_CLOEXEC);
-            if (fd < 0) {
-                if (errno == ENOENT && !g_active[i].required) {
-                    LOGI("stage: optional %s not present", g_active[i].name);
-                } else {
-                    LOGE("stage open %s: %s", g_active[i].name, strerror(errno));
-                    g_sources_ok = false;
-                }
-                continue;
-            }
-            struct stat st;
-            if (fstat(fd, &st) != 0) {
-                LOGE("stage stat %s: %s", g_active[i].name, strerror(errno));
-                close(fd);
-                g_sources_ok = false;
-                continue;
-            }
-            if (!S_ISREG(st.st_mode) || (g_active[i].required && st.st_size == 0)) {
-                LOGE("stage: invalid payload file %s", g_active[i].name);
-                close(fd);
-                g_sources_ok = false;
-                continue;
-            }
-            // USAP (nativeSpecializeAppProcess) has no fds_to_ignore and does not sanitize open FDs;
-            // standalone Zygisk implementations (ReZygisk, NeoZygisk) return false from exemptFd() there.
-            if (args->fds_to_ignore && !api_->exemptFd(fd)) {
-                LOGE("stage: exemptFd failed for %s", g_active[i].name);
-                close(fd);
-                g_sources_ok = false;
-                continue;
-            }
-            g_active[i].fd = fd;
-            LOGI("stage: %s -> fd %d", g_active[i].name, fd);
-        }
+        g_sources_ok = load_staged_sources(dir);
         close(dir);
     }
 
@@ -319,13 +470,13 @@ public:
         if (!g_target) return;
         if (!g_sources_ok) {
             LOGE("payload unavailable; injection skipped");
-            close_staged_fds();
+            release_staged_buffers();
             api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
             return;
         }
         if (!args || !args->app_data_dir) {
             LOGE("no app_data_dir");
-            close_staged_fds();
+            release_staged_buffers();
             api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
             return;
         }
@@ -333,7 +484,7 @@ public:
         const char* data = env_->GetStringUTFChars(args->app_data_dir, nullptr);
         if (!data) {
             LOGE("app_data_dir unavailable");
-            close_staged_fds();
+            release_staged_buffers();
             api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
             return;
         }
@@ -342,7 +493,7 @@ public:
         env_->ReleaseStringUTFChars(args->app_data_dir, data);
         if (len < 0 || (size_t)len >= sizeof dir) {
             LOGE("app_data_dir path too long");
-            close_staged_fds();
+            release_staged_buffers();
             api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
             return;
         }
@@ -360,7 +511,7 @@ public:
                 if (rc == 0) return; // Worker still executes this module's code; keep it mapped.
             }
             free(directory);
-            close_staged_fds();
+            release_staged_buffers();
             LOGE("Cannot start Shell loader (%d); injection skipped", rc);
             api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
             return;

@@ -65,13 +65,21 @@ $OutPayload  = Join-Path $ModuleRoot 'payload'
 $HandMesh    = Join-Path $RepoRoot 'assets\mesh\hand_mesh_fb.bin'
 if (-not (Test-Path -LiteralPath $HandMesh -PathType Leaf)) { throw "missing hand mesh: $HandMesh" }
 
-function Build-CMake([string]$src, [string]$build) {
+function Build-CMake([string]$src, [string]$build, [switch]$NoStl) {
     if ($Clean -and (Test-Path $build)) { Remove-Item -Recurse -Force $build }
-    & $Cmake -S $src -B $build -G Ninja "-DCMAKE_MAKE_PROGRAM=$Ninja" `
-        "-DCMAKE_TOOLCHAIN_FILE=$Toolchain" -DANDROID_ABI=arm64-v8a `
-        "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG -g0" "-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG -g0" `
-        "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=-Wl,--strip-all" `
-        -DANDROID_PLATFORM=android-29 -DCMAKE_BUILD_TYPE=Release | Out-Null
+    $cmakeArgs = @(
+        '-S', $src, '-B', $build, '-G', 'Ninja',
+        "-DCMAKE_MAKE_PROGRAM=$Ninja",
+        "-DCMAKE_TOOLCHAIN_FILE=$Toolchain",
+        '-DANDROID_ABI=arm64-v8a',
+        '-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG -g0',
+        '-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG -g0',
+        '-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=-Wl,--strip-all',
+        '-DANDROID_PLATFORM=android-29',
+        '-DCMAKE_BUILD_TYPE=Release'
+    )
+    if ($NoStl) { $cmakeArgs += '-DANDROID_STL=none' }
+    & $Cmake @cmakeArgs | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "cmake configure failed for $src" }
     & $Cmake --build $build
     if ($LASTEXITCODE -ne 0) { throw "cmake build failed for $src" }
@@ -87,7 +95,7 @@ Write-Host '== 2/4 libvdhs.so (native payload) =='
 Build-CMake $NativeSrc $NativeBuild
 
 Write-Host '== 3/4 arm64-v8a.so (Zygisk module) =='
-Build-CMake $ModSrc $ModBuild
+Build-CMake $ModSrc $ModBuild -NoStl
 & (Join-Path $CapabilitySrc 'build.ps1') -SdkRoot $SdkRoot
 Build-CMake $MixedVRSource (Join-Path $MixedVRSource 'build-arm64')
 & (Join-Path $MixedVRSource 'build-java.ps1') -SdkRoot $SdkRoot
@@ -121,6 +129,30 @@ if ($RedirectArtifact) {
 } else {
     $redirect = Join-Path $OutPayload 'Xenko.OpenXR.patched.dll'
     if (Test-Path -LiteralPath $redirect) { Remove-Item -LiteralPath $redirect -Force }
+}
+
+# Enforce runtime memory-staging payload limits before reporting success or packing.
+$MaxPayloadFileBytes  = 16 * 1024 * 1024
+$MaxTotalPayloadBytes = 32 * 1024 * 1024
+$NonEmptyPayloads = @('libvdhs.so', 'libvdhs_shell.so', 'VdHsMod.dll', 'hand_mesh_fb.bin')
+foreach ($req in $NonEmptyPayloads) {
+    $p = Join-Path $OutPayload $req
+    if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw "missing required payload: $req" }
+    $len = (Get-Item -LiteralPath $p).Length
+    if ($len -le 0) { throw "payload/$req is empty ($len bytes)" }
+}
+$vdPayloads = @('libvdhs.so', 'VdHsMod.dll', 'ui_zh.txt', 'Xenko.OpenXR.patched.dll', '0Harmony.dll', 'backend.txt', 'mode.txt', 'hand_mesh_fb.bin')
+$vdTotalBytes = [int64]0
+foreach ($file in (Get-ChildItem -LiteralPath $OutPayload -File)) {
+    if ($file.Length -gt $MaxPayloadFileBytes) {
+        throw "payload/$($file.Name) exceeds per-file loader limit ($($file.Length) > $MaxPayloadFileBytes bytes)"
+    }
+    if ($vdPayloads -contains $file.Name) {
+        $vdTotalBytes += $file.Length
+    }
+}
+if ($vdTotalBytes -gt $MaxTotalPayloadBytes) {
+    throw "VD payloads exceed per-launch loader budget ($vdTotalBytes > $MaxTotalPayloadBytes bytes)"
 }
 
 Write-Host 'staged:'

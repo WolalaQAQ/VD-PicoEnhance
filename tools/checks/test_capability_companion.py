@@ -19,6 +19,7 @@ struct pollfd { int fd; short events, revents; };
 #define O_RDONLY 1
 #define O_CLOEXEC 2
 #define O_NOFOLLOW 4
+#define O_NONBLOCK 8
 #define AT_FDCWD -100
 #define ENOENT 2
 #define EINTR 4
@@ -64,7 +65,7 @@ static int close(int fd) {
     return 0;
 }
 static int openat(int directory, const char* name, int flags) {
-    if (flags != (O_RDONLY | O_CLOEXEC | O_NOFOLLOW)) ++violations;
+    if (flags != (O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)) ++violations;
     int index = -1;
     if (directory == AT_FDCWD && !strcmp(name, "/data/adb/vdhs-vd-capability/requested")) {
         if (!privileged) { ++direct_reads; errno = EACCES; return -1; }

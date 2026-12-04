@@ -183,9 +183,17 @@ class ShellPolicyTests(unittest.TestCase):
         self.assertIn("vdhs_config_read(f, fallback)", payload)
         self.assertIn("return value > 0 ? value : fallback;", payload)
 
-    def test_usap_skips_exempt_fd_when_null(self):
-        source = (ROOT / "zygisk/jni/module.cpp").read_text()
-        self.assertIn("if (args->fds_to_ignore && !api_->exemptFd(fd))", source)
+    def test_memory_staging_avoids_exempt_fd(self):
+        source = (ROOT / "zygisk/jni/module.cpp").read_text(encoding="utf-8")
+        self.assertNotIn("api_->exemptFd", source)
+        self.assertNotIn("fds_to_ignore", source)
+        self.assertIn("O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK", source)
+        self.assertIn("mkostemp(tmp, O_CLOEXEC)", source)
+        self.assertIn("kMaxPayloadFileBytes", source)
+        self.assertIn("kMaxTotalPayloadBytes", source)
+        self.assertIn("release_staged_buffers()", source)
+        capability = (ROOT / "zygisk/jni/vd_capability.cpp").read_text(encoding="utf-8")
+        self.assertNotIn("exemptFd", capability)
 
     def test_hidden_module_falls_back_to_default_namespace_loader_dlopen(self):
         source = (ROOT / "zygisk/jni/module.cpp").read_text()

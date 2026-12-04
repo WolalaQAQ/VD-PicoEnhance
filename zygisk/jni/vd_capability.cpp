@@ -1,9 +1,9 @@
 #include "vd_capability.h"
 #include "vdhs_module_config.h"
 #include <android/log.h>
-#include <cerrno>
-#include <cstdlib>
-#include <cstring>
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
@@ -15,6 +15,8 @@
 namespace {
 constexpr const char* kTag = "vdhs-capability";
 constexpr size_t kMaxDex = 512 * 1024;
+constexpr size_t kMaxPayloadFileBytes = 16u * 1024u * 1024u;
+constexpr size_t kMaxModeFileBytes = 4096u;
 unsigned char* dex_bytes;
 size_t dex_size;
 bool requested;
@@ -34,7 +36,7 @@ bool read_exact(int fd, void* data, size_t length) {
 
 bool small_file(int directory, const char* name, char* text, size_t capacity, bool* missing) {
     *missing = false;
-    int fd = openat(directory, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    int fd = openat(directory, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) { *missing = errno == ENOENT; return false; }
     struct stat st {};
     bool valid = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == 0 &&
@@ -58,10 +60,11 @@ void saved_request(char* reply) {
 }
 
 bool full_mode(int directory) {
-    int fd = openat(directory, "payload/mode.txt", O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    int fd = openat(directory, "payload/mode.txt", O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) return errno == ENOENT;
     struct stat st {};
-    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != 0 || (st.st_mode & 0022)) {
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != 0 || (st.st_mode & 0022) ||
+        st.st_size < 0 || static_cast<unsigned long long>(st.st_size) > kMaxModeFileBytes) {
         close(fd);
         return false;
     }
@@ -74,12 +77,14 @@ bool full_mode(int directory) {
 }
 
 bool payload_ready(int directory, const char* name, bool native) {
-    int fd = openat(directory, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    int fd = openat(directory, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) return false;
     struct stat st {};
     unsigned char header[20] {};
     bool valid = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == 0 &&
-                 (st.st_mode & 0022) == 0 && st.st_size > 512 && read_exact(fd, header, sizeof header);
+                 (st.st_mode & 0022) == 0 && st.st_size > 512 &&
+                 static_cast<unsigned long long>(st.st_size) <= kMaxPayloadFileBytes &&
+                 read_exact(fd, header, sizeof header);
     close(fd);
     if (!valid) return false;
     return native ? (!memcmp(header, "\177ELF", 4) && header[4] == 2 && header[5] == 1 && header[18] == 183 && header[19] == 0) :
@@ -151,7 +156,7 @@ void vd_capability_capture(int directory, int companion) {
             return;
         }
     }
-    int fd = openat(directory, "capability/classes.dex", O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    int fd = openat(directory, "capability/classes.dex", O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) {
         __android_log_print(ANDROID_LOG_ERROR, kTag, "stage=dex-open errno=%d; helper skipped", errno);
         return;
@@ -168,7 +173,7 @@ void vd_capability_capture(int directory, int companion) {
 }
 
 static void bootstrap(JNIEnv* env) {
-    if (env->PushLocalFrame(32) != JNI_OK) { checked(env, "local frame"); free(dex_bytes); dex_bytes = nullptr; return; }
+    if (env->PushLocalFrame(32) != JNI_OK) { checked(env, "local frame"); free(dex_bytes); dex_bytes = nullptr; dex_size = 0; return; }
     // Match Java's Build.VERSION.SDK_INT and Build.FINGERPRINT directly via JNI (no PROP_VALUE_MAX truncation)
     // before loading the helper DEX. Default-on stays limited to the verified build; other eligible
     // PICO 4 / 4 Pro Android 10 builds start disabled until explicitly opted in with coldstart.sh enable.
