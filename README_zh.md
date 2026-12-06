@@ -7,6 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: PICO 4 / PICO 4 Pro](https://img.shields.io/badge/Platform-PICO%204%20%2F%20PICO%204%20Pro-lightgrey)](#使用要求)
 [![Latest Release](https://img.shields.io/github/v/release/WolalaQAQ/VD-PicoEnhance)](https://github.com/WolalaQAQ/VD-PicoEnhance/releases/latest)
+[![PicoEnhance](https://img.shields.io/badge/Suite-PicoEnhance-0A24FF.svg)](https://wolalaqaq.github.io/PicoEnhance/)
 
 [English](README.md) | **简体中文**
 
@@ -298,3 +299,7 @@ pwsh -File tools/pack-release.ps1
 这是非官方社区互操作项目，与 Virtual Desktop 和 PICO 无关，也不包含或绕过任何授权。“Virtual Desktop”与“PICO”商标归各自所有方所有。
 
 本项目采用 [MIT](LICENSE) 许可证。第三方组件保留各自许可证，见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。各版本更新记录见 [`CHANGELOG_zh.md`](CHANGELOG_zh.md)。
+
+---
+
+属于 **[PicoEnhance](https://wolalaqaq.github.io/PicoEnhance/)** 开源增强套件（[GitHub](https://github.com/WolalaQAQ/PicoEnhance)）。

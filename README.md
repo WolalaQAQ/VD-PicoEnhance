@@ -7,6 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: PICO 4 / PICO 4 Pro](https://img.shields.io/badge/Platform-PICO%204%20%2F%20PICO%204%20Pro-lightgrey)](#requirements)
 [![Latest Release](https://img.shields.io/github/v/release/WolalaQAQ/VD-PicoEnhance)](https://github.com/WolalaQAQ/VD-PicoEnhance/releases/latest)
+[![PicoEnhance](https://img.shields.io/badge/Suite-PicoEnhance-0A24FF.svg)](https://wolalaqaq.github.io/PicoEnhance/)
 
 **English** | [简体中文](README_zh.md)
 
@@ -298,3 +299,7 @@ Join the Pico-Enhance community for help, discussion and release announcements.
 This is an unofficial community interoperability project with no affiliation with Virtual Desktop or PICO. It does not bundle or bypass licenses. "Virtual Desktop" and "PICO" belong to their respective owners.
 
 Licensed under the [MIT License](LICENSE). Third-party components remain under their own licenses; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Version history is recorded in [`CHANGELOG.md`](CHANGELOG.md).
+
+---
+
+Part of the **[PicoEnhance](https://wolalaqaq.github.io/PicoEnhance/)** suite ([GitHub](https://github.com/WolalaQAQ/PicoEnhance)).
