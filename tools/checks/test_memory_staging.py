@@ -1041,6 +1041,16 @@ class MemoryStagingTests(unittest.TestCase):
         self.assertEqual(m["live_allocs"], 0)
         self.assertEqual(m["violations"], 0)
 
+    def test_default_build_ignores_alternate_clients_and_secondary_processes(self):
+        for name in (b"VirtualDesktop11345.Android", b"VirtualDesktop11345.PicoFix",
+                     b"VirtualDesktop.Android:service", b"VirtualDesktop.Android.other"):
+            with self.subTest(process=name):
+                self.lib.reset_all()
+                self.add_minimal_vd_sources()
+                self.lib.run_pre(name)
+                self.assertEqual(self.metrics()["target"], 0)
+                self.assertEqual(self.metrics()["live_fds"], 0)
+
     def test_defensive_cleanup_at_start_of_pre_app_specialize(self):
         self.lib.inject_stale_buffer()
         self.assertEqual(self.metrics()["live_allocs"], 1)

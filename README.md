@@ -256,6 +256,22 @@ pwsh -File tools/pack-release.ps1
 
 The native payload compiles with zero warnings, and the default `VdHsMod` build restores no NuGet packages. No original Virtual Desktop DLL is needed at build time or included in the release bundle.
 
+### Optional VDI headset builds
+
+The standard release targets `VirtualDesktop.Android`. For a trusted, licensed client with a different package ID, choose one profile in a recursive Git checkout with PowerShell 7.3+ and the build tools above. Each build targets **one exact package** and uses its private `vdhs/` directory.
+
+| Profile | Package ID | Validation |
+|---|---|---|
+| `VDITracking` | `VirtualDesktop11345.PicoFix` | PICO 4 Pro, PICO OS 5.13.7, VD 1.34.25.0 (10723) |
+| `VDI` | `VirtualDesktop11345.Android` | Build and archive checks only |
+
+```powershell
+pwsh -File tools/build-vdi.ps1 -Profile VDITracking
+python tools/checks/check_vd_client.py zygisk/dist/VirtualDesktop11345.PicoFix VirtualDesktop11345.PicoFix
+```
+
+Use the matching installer in `zygisk/dist/<package ID>/` with `-HeadsetOnly`. It replaces the current headset module and reboots. To switch back, reinstall the standard release's headset module. The PC patch is shared. Package names alone do not establish authenticity or compatibility. These builds leave APKs and platform entitlement checks unchanged.
+
 ## Security & Privacy
 
 - **Root & runtime injection**: VD-PicoEnhance requires root and injects code into `VirtualDesktop.Android`, `com.picoxr.xrshell` (Shell receiver), and—on PICO Android 10 firmware—a VD-only metadata helper into `system_server`. Install only builds you compiled yourself or trust. Neither the Shell receiver nor the startup helper injects into the OpenXR runtime service or alters global hand-tracking settings.

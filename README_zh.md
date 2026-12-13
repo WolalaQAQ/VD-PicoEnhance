@@ -256,6 +256,22 @@ pwsh -File tools/pack-release.ps1
 
 原生载荷要求零警告通过，默认 `VdHsMod` 构建不还原 NuGet 包。构建和打包过程均不需要也不包含任何 Virtual Desktop 原版 DLL。
 
+### 可选的 VDI 头显构建
+
+正式版默认匹配 `VirtualDesktop.Android`。如果你使用可信、已获授权的其他包名客户端，请在已初始化子模块的 Git 仓库中，使用 PowerShell 7.3 以上版本和上面的工具链选择一个配置。每个构建只精确匹配一个包名，设置保存在该应用的私有 `vdhs/` 目录。
+
+| 构建配置 | 完整包名 | 验证范围 |
+|---|---|---|
+| `VDITracking` | `VirtualDesktop11345.PicoFix` | PICO 4 Pro、PICO OS 5.13.7、VD 1.34.25.0（10723）实测 |
+| `VDI` | `VirtualDesktop11345.Android` | 仅完成构建和安装包检查 |
+
+```powershell
+pwsh -File tools/build-vdi.ps1 -Profile VDITracking
+python tools/checks/check_vd_client.py zygisk/dist/VirtualDesktop11345.PicoFix VirtualDesktop11345.PicoFix
+```
+
+使用 `zygisk/dist/<完整包名>/` 下配套的安装脚本，传入 `-HeadsetOnly`。安装会覆盖当前头显模块并重启。要恢复默认版，重新安装正式版头显模块即可。两者共用 PC 补丁。包名本身不能证明客户端来源可信或功能兼容。构建过程保留原有 APK 和平台授权检查。
+
 ## 安全与隐私
 
 - **Root 与运行时注入**：模块需要 root，会向 `VirtualDesktop.Android`、`com.picoxr.xrshell`（手势接收端）以及 PICO Android 10 固件的 `system_server`（仅处理 VD 元数据）注入代码。请只在自己的设备上安装自行构建或信任的版本。Shell 接收端与启动助手均不注入 OpenXR runtime 服务，也不修改全局手追开关。
