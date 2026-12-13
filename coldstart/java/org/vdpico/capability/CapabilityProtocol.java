@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 /** Fixed, bounded wire format shared by the system-server helper and root client. */
 final class CapabilityProtocol {
     static final String SOCKET = "vdhs.vd-capability";
-    static final String TARGET = "VirtualDesktop.Android";
+    static final String TARGET = CapabilityTarget.PACKAGE;
     static final String KEY = "handtracking";
     static final String DESCRIPTOR = "android.content.pm.IPackageManager";
     static final String VERIFIED_FINGERPRINT =

@@ -14,7 +14,7 @@ MOCK = r'''
 #include "vdhs_shell_policy.h"
 #define PROP_VALUE_MAX 92
 #define LOGI(...) ((void)0)
-static const char* kVd = "VirtualDesktop.Android";
+static const char* kVd;
 static const char* kSwitchProperty = "vdhs.system_gestures";
 static unsigned char storage;
 static unsigned char* g_disabled = &storage;
@@ -38,10 +38,20 @@ static void g_original(void* self, const char* pkg, const void* state, int is_se
 }
 '''
 WRAPPER = r'''
-__declspec(dllexport) int evaluate(int value, int state, int is_self, int null_state, int other) {
-    const char* name = other ? "com.example.other" : kVd;
-    char package[24] = {0}; package[0] = (char)(strlen(name) << 1);
-    memcpy(package + 1, name, strlen(name));
+__declspec(dllexport) int evaluate(int value, int state, int is_self, int null_state,
+                                  const char* target, const char* name) {
+    kVd = target;
+    char package[24] = {0};
+    size_t length = strlen(name);
+    if (length <= 22) {
+        package[0] = (char)(length << 1);
+        memcpy(package + 1, name, length);
+    } else {
+        // Long package names (>22 bytes) use the heap-backed arm64 libc++ representation.
+        package[0] = 1;
+        memcpy(package + 8, &length, sizeof length);
+        memcpy(package + 16, &name, sizeof name);
+    }
     // Start suppressed, so missing/invalid/OFF must actively restore the flag.
     property_value = value; storage = 1; original_calls = 0;
     hook_update(0, package, null_state ? 0 : &state, is_self);
@@ -78,7 +88,7 @@ class LiveShellTests(unittest.TestCase):
                         '/nodefaultlib', '/machine:x64', '/out:' + str(dll),
                         str(output / 'hook.obj')], check=True)
         cls.lib = ctypes.CDLL(str(dll))
-        cls.lib.evaluate.argtypes = [ctypes.c_int] * 5
+        cls.lib.evaluate.argtypes = [ctypes.c_int] * 4 + [ctypes.c_char_p] * 2
         cls.lib.evaluate.restype = ctypes.c_int
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         kernel.FreeLibrary.argtypes = [ctypes.c_void_p]
@@ -86,15 +96,25 @@ class LiveShellTests(unittest.TestCase):
         cls.addClassCleanup(lambda: kernel.FreeLibrary(cls.lib._handle))
 
     def test_live_switch_preserves_focus_predicate(self):
+        vd = b"VirtualDesktop.Android"
         for prop in [-1, 0, 1, 2, 10]:
             for state, is_self, null_state in [(6, 0, 0), (0, 0, 0), (6, 1, 0), (6, 0, 1)]:
                 with self.subTest(property=prop, state=state, is_self=is_self, null_state=null_state):
                     expected = int(prop == 1 and state == 6 and not is_self and not null_state)
-                    self.assertEqual(self.lib.evaluate(prop, state, is_self, null_state, 0), expected)
+                    self.assertEqual(self.lib.evaluate(prop, state, is_self, null_state, vd, vd), expected)
 
     def test_other_packages_keep_original_path(self):
-        for prop in [-1, 0, 1]:
-            self.assertEqual(self.lib.evaluate(prop, 6, 0, 0, 1), 257)
+        targets = (
+            b"VirtualDesktop.Android",            # 22 bytes (libc++ SSO max boundary)
+            b"com.example.vd",                    # short SSO name (< 22 bytes)
+            b"com.example.virtualdesktop.custom", # long heap-backed name (> 22 bytes)
+        )
+        for target in targets:
+            for name in (*targets, b"com.example.other", target + b":service", target + b".other"):
+                for prop in (-1, 0, 1):
+                    with self.subTest(target=target, focus=name, prop=prop):
+                        expected = int(prop == 1) if name == target else 257
+                        self.assertEqual(self.lib.evaluate(prop, 6, 0, 0, target, name), expected)
 
 
 if __name__ == '__main__':

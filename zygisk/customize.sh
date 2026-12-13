@@ -2,13 +2,15 @@
 # Magisk install-time script. Runs in the installer's context.
 # No module.prop "zygisk" flag exists: Magisk auto-discovers zygisk/<abi>.so.
 SKIPUNZIP=0
+TARGET_PACKAGE=VirtualDesktop.Android
+TARGET_LABEL="untouched official APK"
 
 if [ "$ARCH" != "arm64" ]; then
   abort "! VD-PicoEnhance only supports arm64."
 fi
 
 ui_print "- VD-PicoEnhance $MODVER"
-ui_print "- target process: VirtualDesktop.Android (untouched official APK)"
+ui_print "- target process: $TARGET_PACKAGE ($TARGET_LABEL)"
 ui_print "- VD enhancements are enabled by default; existing hand_gesture.txt overrides are kept."
 ui_print "- VD-only hand-mode startup support is enabled on the supported PICO firmware; APKs and global tracking stay unchanged."
 ui_print "- System gesture suppression is controlled only by VD's Input-tab switch (default: off)."

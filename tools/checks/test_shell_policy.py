@@ -47,7 +47,7 @@ class ServiceMirrorTests(unittest.TestCase):
             source = (ROOT / "zygisk/service.sh").read_text(encoding="utf-8")
             source = source.replace("/data/adb/vdhs_zygisk.log", "./service.log")
             source = source.replace('/data/adb/vdhs_mixedvr/', './mixedvr-state/')
-            source = source.replace("/data/data/VirtualDesktop.Android/vdhs/system_gestures.txt",
+            source = source.replace('"/data/data/$TARGET_PACKAGE/vdhs/system_gestures.txt"',
                                     "./app/system_gestures.txt")
             (root / "service.sh").write_bytes(source.encode("utf-8"))
             failure = ""

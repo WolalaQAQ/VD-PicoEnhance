@@ -2,6 +2,7 @@
 # late_start service: one log line so the module's load state is visible without
 # pulling logcat, plus the gesture-switch mirror.
 MODDIR=${0%/*}
+TARGET_PACKAGE=VirtualDesktop.Android
 echo "vdhs_zygisk: service.sh loaded $(date) module=$MODDIR" >> /data/adb/vdhs_zygisk.log
 
 # Match vdhs_config.h: skip blank/comment lines, then accept one digit with an
@@ -48,7 +49,7 @@ echo "vdhs_zygisk: boot_completed=1; gesture mirror starting" >> /data/adb/vdhs_
 (
     last=uninitialized # Always overwrite/clear a property left by an earlier run.
     while true; do
-        flag=$(tr -d '\r\n' 2>/dev/null < /data/data/VirtualDesktop.Android/vdhs/system_gestures.txt)
+        flag=$(tr -d '\r\n' 2>/dev/null < "/data/data/$TARGET_PACKAGE/vdhs/system_gestures.txt")
         case "$flag" in
             0|1) ;;
             *) flag=0 ;;

@@ -256,6 +256,17 @@ pwsh -File tools/pack-release.ps1
 
 原生载荷要求零警告通过，默认 `VdHsMod` 构建不还原 NuGet 包。构建和打包过程均不需要也不包含任何 Virtual Desktop 原版 DLL。
 
+#### 自定义目标包名构建（实验性）
+
+官方 Release 与本项目支持范围仅限未修改的官方 `VirtualDesktop.Android`。如果你希望自行尝试为其他精确包名编译头显模块，可以向构建脚本传入 `-TargetPackage`：
+
+```powershell
+pwsh -File zygisk/build.ps1 -Pack -TargetPackage <完整包名>
+pwsh -File zygisk/dist/custom/<完整包名>/install-vd-picoenhance.ps1 -HeadsetOnly
+```
+
+自定义构建在独立临时目录中完成，产物输出到 `zygisk/dist/custom/<完整包名>/`，不会修改默认的 `zygisk/dist/vdhs_zygisk.zip`。安装脚本会从模块 `module.prop` 自动读取目标包名，将手部网格写入 `/data/data/<完整包名>/vdhs/`，并覆盖当前头显模块（重新安装官方正式版即可切回；PC 电量补丁共用）。其他包名未经验证、无法保证功能兼容，且模块运行时的配置与暂存路径（如 `hand_gesture.txt`、`streaming_limits.txt`）均对应位于 `/data/data/<完整包名>/vdhs/`。
+
 ## 安全与隐私
 
 - **Root 与运行时注入**：模块需要 root，会向 `VirtualDesktop.Android`、`com.picoxr.xrshell`（手势接收端）以及 PICO Android 10 固件的 `system_server`（仅处理 VD 元数据）注入代码。请只在自己的设备上安装自行构建或信任的版本。Shell 接收端与启动助手均不注入 OpenXR runtime 服务，也不修改全局手追开关。

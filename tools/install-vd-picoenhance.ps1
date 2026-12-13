@@ -70,7 +70,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$AppId = 'VirtualDesktop.Android'
+$DefaultAppId = 'VirtualDesktop.Android'
+$AppId = $DefaultAppId
 $ModuleId = 'vdhs_zygisk'
 $AppDir = "/data/data/$AppId"
 $ReplaceMesh = if ($PSBoundParameters.ContainsKey('MeshPath')) { 1 } else { 0 }
@@ -272,6 +273,18 @@ function Read-ModuleZipInfo {
         if (-not $version -or $version -notmatch '^[A-Za-z0-9._+-]+$') {
             throw "Module ZIP '$Path' has missing or invalid version '$version' in module.prop."
         }
+        $targetPackage = $DefaultAppId
+        $targetMatches = [regex]::Matches($text, '(?m)^targetPackage=([^\r\n]*)')
+        if ($targetMatches.Count -gt 1) {
+            throw "Module ZIP '$Path' has duplicate targetPackage entries in module.prop."
+        }
+        if ($targetMatches.Count -eq 1) {
+            $targetPackage = $targetMatches[0].Groups[1].Value.Trim()
+            if (-not $targetPackage -or $targetPackage.Length -gt 128 -or
+                $targetPackage -cnotmatch '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$') {
+                throw "Module ZIP '$Path' has invalid targetPackage '$targetPackage' in module.prop."
+            }
+        }
         $requiredEntries = @(
             'module.prop', 'customize.sh', 'post-fs-data.sh', 'service.sh',
             'coldstart.sh', 'uninstall.sh', 'mixedvr.sh',
@@ -302,6 +315,7 @@ function Read-ModuleZipInfo {
         return [pscustomobject]@{
             Id=$id
             Version=$version
+            TargetPackage=$targetPackage
             ZygiskSha256=$hashes['zygisk/arm64-v8a.so']
             DexSha256=$hashes['capability/classes.dex']
             LibSha256=$hashes['payload/libvdhs.so']
@@ -384,7 +398,7 @@ $pcActionNeeded = $false
 if ($installPC) {
     if ($Action -eq 'Install') {
         foreach ($file in @($pcInstaller, $pcNativePatch, (Join-Path $pcPackage 'vd-picoenhance.pe'), (Join-Path $pcPackage 'capsule.json'))) {
-            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw 'PC payload missing. Extract the complete release bundle before installing.' }
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw 'PC payload missing. Extract the complete release bundle before installing, or pass -HeadsetOnly to install only the headset module.' }
         }
         if (-not (Test-Path -LiteralPath $DriverPath -PathType Leaf)) {
             throw "VD Streamer driver not found at '$DriverPath'. Pass -DriverPath <path> if Virtual Desktop Streamer is installed elsewhere, or pass -HeadsetOnly to install all headset features without PC controller battery support."
@@ -441,8 +455,13 @@ if ($Action -eq 'Install') {
     $ZipPath = (Resolve-Path -LiteralPath $ZipPath).ProviderPath
     $MeshPath = (Resolve-Path -LiteralPath $MeshPath).ProviderPath
     $moduleInfo = Read-ModuleZipInfo -Path $ZipPath
+    $AppId = $moduleInfo.TargetPackage
+    $AppDir = "/data/data/$AppId"
     Test-MeshBlob -Path $MeshPath
     Write-Ok "module: $ZipPath ($($moduleInfo.Id) v$($moduleInfo.Version))"
+    if ($AppId -cne $DefaultAppId) {
+        Write-Note "Custom target package: $AppId (official support is limited to unmodified $DefaultAppId; compatibility is not guaranteed)."
+    }
     Write-Ok "mesh: $MeshPath"
 }
 
@@ -594,7 +613,7 @@ if ($Action -eq 'Install') {
     if ($ReplaceMesh -eq 1) {
         $appCheck = ((Invoke-RootShell -Command "if [ -d $AppDir ] && [ ! -L $AppDir ]; then echo present; else echo missing; fi") | Out-String).Trim()
         if ($appCheck -notmatch '(?m)^present$') {
-            throw "VirtualDesktop.Android is not installed yet on $deviceLabel, so -MeshPath cannot replace its mesh. Install and launch Virtual Desktop once, or omit -MeshPath to use the bundled mesh. No files were changed."
+            throw "$AppId is not installed yet on $deviceLabel, so -MeshPath cannot replace its mesh. Install and launch Virtual Desktop once, or omit -MeshPath to use the bundled mesh. No files were changed."
         }
     }
 }
@@ -676,6 +695,7 @@ try {
                'else echo Module-payload-directory-not-found >&2; exit 1; fi; ' +
                "mid=`$(sed -n s/^id=//p `$target/module.prop | tr -cd 0-9A-Za-z._+-); [ x`$mid = x$ModuleId ] || { echo Module-id-mismatch >&2; exit 1; }; " +
                "mver=`$(sed -n s/^version=//p `$target/module.prop | tr -cd 0-9A-Za-z._+-); [ x`$mver = x$($moduleInfo.Version) ] || { echo Module-version-mismatch >&2; exit 1; }; " +
+               "tpkg=`$(sed -n s/^targetPackage=//p `$target/module.prop | tr -cd 0-9A-Za-z._); [ x`$tpkg = x ] && tpkg=$DefaultAppId; [ x`$tpkg = x$AppId ] || { echo Module-target-mismatch >&2; exit 1; }; " +
                'set -- $(sha256sum $target/zygisk/arm64-v8a.so); zygh=$1; ' +
                "[ x`$zygh = x$($moduleInfo.ZygiskSha256) ] || { echo Module-zygisk-hash-mismatch >&2; exit 1; }; " +
                'set -- $(sha256sum $target/capability/classes.dex); dexh=$1; ' +
@@ -715,7 +735,7 @@ try {
     $meshOut = (Invoke-RootShell -Command $meshCmd) | Out-String
     if ($meshOut -match 'MESH_DEFERRED=1') {
         $meshState = 'deferred'
-        Write-Note 'VirtualDesktop.Android is not installed yet; bundled hand mesh will stage automatically on first launch.'
+        Write-Note "$AppId is not installed yet; bundled hand mesh will stage automatically on first launch."
     } else {
         $meshState = 'published'
         if ($meshOut.Trim()) { Write-Host ($meshOut.Trim()) }

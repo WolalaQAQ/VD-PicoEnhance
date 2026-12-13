@@ -22,7 +22,10 @@ static const char* kUpdate =
     "_ZN12InputManager30updateAppDisableSystemGesturesERKNSt6__ndk112basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEERK20XrServerDisplayStateb";
 static const char* kFlag = "gApplicationDisableSystemGestures";
 static const char* kList = "gDisableSystemGesturesPackageNames";
-static const char* kVd = "VirtualDesktop.Android";
+#ifndef VDHS_TARGET_PACKAGE
+#define VDHS_TARGET_PACKAGE "VirtualDesktop.Android"
+#endif
+static const char* kVd = VDHS_TARGET_PACKAGE;
 static const char* kKnown = "com.picovr.picostreamassistant";
 // Mirrored from VD's Input-tab switch by the module's service.sh.
 static const char* kSwitchProperty = "vdhs.system_gestures";
@@ -65,7 +68,7 @@ static void* shell_thread(void* unused) {
     g_disabled = (unsigned char*)symbols[1];
     void* stub = shadowhook_hook_func_addr(symbols[0], (void*)hook_update, (void**)&g_original);
     if (!stub) LOGE("Shell hook failed: %s", shadowhook_to_errmsg(shadowhook_get_errno()));
-    else LOGI("Shell gesture switch installed; suppression follows VD's Input tab");
+    else LOGI("Shell gesture switch installed for %s; suppression follows VD's Input tab", kVd);
     return NULL;
 }
 

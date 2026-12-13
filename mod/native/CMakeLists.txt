@@ -9,6 +9,11 @@
 cmake_minimum_required(VERSION 3.22)
 project(vdhs_native C ASM)
 
+set(VDHS_TARGET_PACKAGE "VirtualDesktop.Android" CACHE STRING "Exact target Android package name")
+if(NOT VDHS_TARGET_PACKAGE MATCHES "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+    message(FATAL_ERROR "Invalid VDHS_TARGET_PACKAGE: '${VDHS_TARGET_PACKAGE}'")
+endif()
+
 # ShadowHook 2.0.1 (Git submodule: WolalaQAQ/shadowhook-static).
 set(SH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/shadowhook")
 if(NOT EXISTS "${SH_ROOT}/CMakeLists.txt")
@@ -35,6 +40,7 @@ target_link_libraries(vdhs PRIVATE shadowhook::static shadowhook::xdl_headers lo
 # No runtime-service payload: suppression only changes the Shell's per-app rule.
 add_library(vdhs_shell SHARED vdhs_shell.c vdhs_sym.c)
 set_target_properties(vdhs_shell PROPERTIES OUTPUT_NAME "vdhs_shell" PREFIX "lib" C_STANDARD 11)
+target_compile_definitions(vdhs_shell PRIVATE VDHS_TARGET_PACKAGE="${VDHS_TARGET_PACKAGE}")
 target_compile_options(vdhs_shell PRIVATE -O2 -fPIC -Wall -Wextra -Wno-unused-parameter)
 target_link_options(vdhs_shell PRIVATE "-Wl,-soname,libvdhs_shell.so" "-Wl,--exclude-libs,ALL" "-Wl,--gc-sections"
     "-Wl,-z,max-page-size=16384")

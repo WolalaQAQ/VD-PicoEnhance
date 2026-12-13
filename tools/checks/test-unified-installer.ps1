@@ -211,8 +211,9 @@ class AdbFixture {
             Console.WriteLine("OWNED_MOD=" + (owned ? "1" : "0"));
             return 0;
         }
-        if (inner.StartsWith("if [ -d /data/data/VirtualDesktop.Android ]")) {
-            Console.WriteLine(Directory.Exists(DevPath("/data/data/VirtualDesktop.Android")) ? "present" : "missing");
+        var appCheckMatch = Regex.Match(inner, @"^if \[ -d (/data/data/[A-Za-z0-9._]+) \]");
+        if (appCheckMatch.Success) {
+            Console.WriteLine(Directory.Exists(DevPath(appCheckMatch.Groups[1].Value)) ? "present" : "missing");
             return 0;
         }
         if (inner.Contains("--install-module ") || inner.Contains(" module install ")) {
@@ -244,17 +245,23 @@ class AdbFixture {
             if (target == null) { Console.Error.WriteLine("Module-payload-directory-not-found"); return 1; }
             string prop = File.ReadAllText(Path.Combine(target, "module.prop"));
             var vm = Regex.Match(inner, @"\[ x\$mver = x([^\s\]]+) \]");
+            var tm = Regex.Match(inner, @"\[ x\$tpkg = x([A-Za-z0-9._]+) \]");
             var zm = Regex.Match(inner, @"\[ x\$zygh = x([0-9a-f]{64}) \]");
             var xm = Regex.Match(inner, @"\[ x\$dexh = x([0-9a-f]{64}) \]");
             var lm = Regex.Match(inner, @"\[ x\$libh = x([0-9a-f]{64}) \]");
             var dm = Regex.Match(inner, @"\[ x\$dllh = x([0-9a-f]{64}) \]");
             var mm = Regex.Match(inner, @"echo ([12]) > \$target/payload/mode\.txt");
-            if (!vm.Success || !zm.Success || !xm.Success || !lm.Success || !dm.Success || !mm.Success) {
+            if (!vm.Success || !tm.Success || !zm.Success || !xm.Success || !lm.Success || !dm.Success || !mm.Success) {
                 Console.Error.WriteLine("FIXTURE_ERR: mode/hash verification missing expected checks");
                 return 2;
             }
             if (!prop.Contains("id=vdhs_zygisk") || !prop.Contains("version=" + vm.Groups[1].Value)) {
                 Console.Error.WriteLine("Module-version-mismatch"); return 1;
+            }
+            var propTarget = Regex.Match(prop, @"(?m)^targetPackage=([^\r\n]+)");
+            string actualTarget = propTarget.Success ? propTarget.Groups[1].Value.Trim() : "VirtualDesktop.Android";
+            if (actualTarget != tm.Groups[1].Value) {
+                Console.Error.WriteLine("Module-target-mismatch"); return 1;
             }
             if (Sha256File(Path.Combine(target, "zygisk", "arm64-v8a.so")) != zm.Groups[1].Value) {
                 Console.Error.WriteLine("Module-zygisk-hash-mismatch"); return 1;
@@ -273,7 +280,9 @@ class AdbFixture {
             return 0;
         }
         if (inner.Contains("MESH_DEFERRED=1")) {
-            string appDir = DevPath("/data/data/VirtualDesktop.Android");
+            var dmApp = Regex.Match(inner, @"d=(/data/data/[A-Za-z0-9._]+);");
+            if (!dmApp.Success) { Console.Error.WriteLine("FIXTURE_ERR: mesh command missing app dir"); return 2; }
+            string appDir = DevPath(dmApp.Groups[1].Value);
             bool replace = inner.Contains("[ 1 -eq 1 ]");
             if (!Directory.Exists(appDir)) {
                 if (replace) { Console.Error.WriteLine("VirtualDesktop-not-installed"); return 1; }
@@ -721,6 +730,39 @@ try {
         Assert ($outD.Trim() -ceq 'UNINSTALL_STATE=active_removed' -and (Test-Path (Join-Path $pAct 'uninstall.sh')) -and (Test-Path (Join-Path $pAct 'remove'))) "Real sh damaged-active uninstall failed: $outD"
         Write-Host 'PASS: extracted production shell bodies executed cleanly via POSIX sh.'
     }
+
+    # 12. Custom targetPackage metadata, invalid targetPackage rejection, and missing-pc -HeadsetOnly hint.
+    Reset-DevFs; Clear-Calls
+    $customPkg = 'com.example.virtualdesktop.custom'
+    New-Item -ItemType Directory -Path (Join-Path $work "devfs/data/data/$customPkg") -Force | Out-Null
+    $customZip = Join-Path $work 'custom-target.zip'
+    New-ModuleZip -Path $customZip -PropText "id=vdhs_zygisk`nversion=1.3.0`ntargetPackage=$customPkg`n" -Files (New-FullModuleFiles)
+    $customOut = & $installer -Adb $adb -ZipPath $customZip -HeadsetOnly -NoReboot 6>&1
+    Assert ("$customOut" -match "Custom target package: $customPkg") "Installer did not print custom-target notice: $customOut"
+    Assert (Test-Path -LiteralPath (Join-Path $work "devfs/data/data/$customPkg/vdhs/hand_mesh_fb.bin")) 'Mesh was not written to the custom target package directory.'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $work 'devfs/data/data/VirtualDesktop.Android/vdhs/hand_mesh_fb.bin'))) 'Custom target install unexpectedly wrote into VirtualDesktop.Android.'
+
+    foreach ($badProp in @(
+        "id=vdhs_zygisk`nversion=1.3.0`ntargetPackage=bad:pkg`n",
+        "id=vdhs_zygisk`nversion=1.3.0`ntargetPackage=../evil`n",
+        "id=vdhs_zygisk`nversion=1.3.0`ntargetPackage=`n",
+        "id=vdhs_zygisk`nversion=1.3.0`ntargetPackage=com.example.one`ntargetPackage=com.example.two`n"
+    )) {
+        $badZip = Join-Path $work 'bad-target.zip'
+        New-ModuleZip -Path $badZip -PropText $badProp -Files (New-FullModuleFiles)
+        Clear-Calls
+        Rejects { & $installer -Adb $adb -ZipPath $badZip -HeadsetOnly -NoReboot } 'invalid targetPackage|duplicate targetPackage'
+        Assert ((Calls) -eq '') 'Invalid targetPackage ZIP touched ADB before failing.'
+    }
+
+    $headsetOnlyDir = Join-Path $work 'headset-only-bundle'
+    New-Item -ItemType Directory -Path $headsetOnlyDir -Force | Out-Null
+    Copy-Item -LiteralPath $InstallerPath -Destination (Join-Path $headsetOnlyDir 'install-vd-picoenhance.ps1') -Force
+    Copy-Item -LiteralPath $customZip -Destination (Join-Path $headsetOnlyDir 'vdhs_zygisk.zip') -Force
+    Copy-Item -LiteralPath $realMesh -Destination (Join-Path $headsetOnlyDir 'hand_mesh_fb.bin') -Force
+    Clear-Calls
+    Rejects { & (Join-Path $headsetOnlyDir 'install-vd-picoenhance.ps1') -Adb $adb -NoReboot } 'PC payload missing.*-HeadsetOnly'
+    Write-Host 'PASS: custom targetPackage handling, validation, and missing-pc -HeadsetOnly hint.'
 
     Write-Host "All unified installer fixture checks passed on PowerShell $($PSVersionTable.PSVersion)."
 } finally {

@@ -289,7 +289,7 @@ class CapabilityOverlayTests(unittest.TestCase):
             path.write_text(text, encoding='utf-8')
             sources.append(path)
         production = ROOT / 'coldstart/java/org/vdpico/capability'
-        sources += [production / name for name in ['CapabilityProtocol.java', 'CapabilityServer.java', 'CapabilityClient.java']]
+        sources += [production / name for name in ['CapabilityTarget.java', 'CapabilityProtocol.java', 'CapabilityServer.java', 'CapabilityClient.java']]
         result = subprocess.run([JAVAC, '-J-Dfile.encoding=UTF-8', '-encoding', 'UTF-8',
                                  '-source', '8', '-target', '8', '-Xlint:all,-options,-deprecation', '-Werror',
                                  '-classpath', str(android), '-d', str(cls.classes), *map(str, sources)],

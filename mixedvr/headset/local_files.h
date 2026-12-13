@@ -2,7 +2,10 @@
 #include <dirent.h>
 #include <sys/xattr.h>
 
-#define LOCAL_APP "VirtualDesktop.Android"
+#ifndef VDHS_TARGET_PACKAGE
+#define VDHS_TARGET_PACKAGE "VirtualDesktop.Android"
+#endif
+#define LOCAL_APP VDHS_TARGET_PACKAGE
 #define LOCAL_REQUEST "mixedvr_request.txt"
 #define LOCAL_STATUS "mixedvr_status.txt"
 

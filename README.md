@@ -256,6 +256,17 @@ pwsh -File tools/pack-release.ps1
 
 The native payload compiles with zero warnings, and the default `VdHsMod` build restores no NuGet packages. No original Virtual Desktop DLL is needed at build time or included in the release bundle.
 
+#### Custom target package (experimental)
+
+Official releases and project support cover only the unmodified `VirtualDesktop.Android` package. If you want to try building a headset module for a different exact package name from source, pass `-TargetPackage`:
+
+```powershell
+pwsh -File zygisk/build.ps1 -Pack -TargetPackage <package.name>
+pwsh -File zygisk/dist/custom/<package.name>/install-vd-picoenhance.ps1 -HeadsetOnly
+```
+
+Custom-target builds compile in an isolated directory under `zygisk/dist/custom/<package.name>/` without altering the default `zygisk/dist/vdhs_zygisk.zip`. The installer reads the target package from `module.prop`, places the hand mesh under `/data/data/<package.name>/vdhs/`, and replaces the installed headset module (reinstall the standard release to switch back; the PC battery patch is shared). Other package names are untested and compatibility is not guaranteed; all app-private paths such as `hand_gesture.txt` and `streaming_limits.txt` move to `/data/data/<package.name>/vdhs/`.
+
 ## Security & Privacy
 
 - **Root & runtime injection**: VD-PicoEnhance requires root and injects code into `VirtualDesktop.Android`, `com.picoxr.xrshell` (Shell receiver), and—on PICO Android 10 firmware—a VD-only metadata helper into `system_server`. Install only builds you compiled yourself or trust. Neither the Shell receiver nor the startup helper injects into the OpenXR runtime service or alters global hand-tracking settings.

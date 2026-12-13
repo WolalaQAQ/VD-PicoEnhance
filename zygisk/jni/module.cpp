@@ -33,8 +33,12 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
-// Observed from the untouched official APK (Virtual Desktop_1.34.22.0.apk).
-static const char* kTargetProcess = "VirtualDesktop.Android";
+// Default target observed from the untouched official APK (Virtual Desktop_1.34.22.0.apk).
+// May be overridden at build time via -DVDHS_TARGET_PACKAGE="...".
+#ifndef VDHS_TARGET_PACKAGE
+#define VDHS_TARGET_PACKAGE "VirtualDesktop.Android"
+#endif
+static const char* kTargetProcess = VDHS_TARGET_PACKAGE;
 static const char* kShellProcess = "com.picoxr.xrshell";
 static constexpr size_t kMaxPayloadFileBytes = 16u * 1024u * 1024u;
 static constexpr size_t kMaxTotalPayloadBytes = 32u * 1024u * 1024u;
