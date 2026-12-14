@@ -2,6 +2,27 @@
 
 [English](CHANGELOG.md) | 简体中文
 
+## 1.3.3 — 2026-12-15
+
+### 变更与修复
+- 将头显目标包名抽离为源码构建期可选参数，同时保持官方 Release 严格面向未修改的官方 `VirtualDesktop.Android`：
+  - `zygisk/jni`、`mod/native` 与 `mixedvr/headset` 通过 CMake `-DVDHS_TARGET_PACKAGE=<包名>` 传入目标包名，Shell 手势 hook 安装成功时在日志中输出绑定的包名。
+  - 在 `coldstart/` 中抽离 `CapabilityTarget.PACKAGE`，通过 `coldstart/build.ps1 -TargetPackage <包名> -OutputPath <目录>` 在构建目录生成覆盖常量，不改动跟踪源码。
+  - `zygisk/build.ps1` 新增 `-TargetPackage <包名>`：校验合法 Android 包名，在独立临时目录编译，于暂存的 `module.prop` 写入 `targetPackage=<包名>` 并按精确行锚点更新 `service.sh` 与 `customize.sh`，成品输出到 `zygisk/dist/custom/<包名>/`，不改动默认 `zygisk/dist/vdhs_zygisk.zip`。
+- 更新统一安装器（`tools/install-vd-picoenhance.ps1`）：自动读取并校验 `module.prop` 中可选的 `targetPackage=` 字段（缺省为 `VirtualDesktop.Android`），与设备端已安装模块核对一致，将手部网格写入 `/data/data/<targetPackage>/vdhs/`；缺少 `pc/` 目录时在报错中提示可传入 `-HeadsetOnly`。
+- 将 ShadowHook 2.0.1 从仓内副本切换为 Git 子模块（`mod/native/third_party/shadowhook`），并在 `pc/driver/build.ps1` 支持优先读取 `OPENVR_ROOT` 下的本地 OpenVR 头文件。
+- 扩充 CI 回归测试：覆盖 arm64 `libc++` 长字符串（`> 22` 字节）Shell 包名匹配与副进程隔离（`test_live_shell.py`、`test_memory_staging.py`），新增自定义包名端到端构建与隔离测试（`test_target_package.py`），以及自定义 `targetPackage` 与缺失 `pc/` 的安装器测试（`test-unified-installer.ps1`）。
+- 在中英文 README 补充 PicoEnhance 套件门户入口，并在致谢栏署名感谢 `YukinoStuki2`（[PR #3](https://github.com/WolalaQAQ/VD-PicoEnhance/pull/3)）。
+
+### 设计理由
+- 通过 CMake 宏、构建期生成的 Java 常量与模块元数据统一参数化包名，既避免在公开仓硬编码或背书第三方包名，也无需依赖脆弱的全文件源码文本替换，同时保证默认官方发布流程完全隔离不变。
+- 由 `install-vd-picoenhance.ps1` 直接读取 `module.prop` 的 `targetPackage=`，让同一份原版安装脚本即可处理官方包与自定义包，无需维护改写副本。
+
+### 注意事项
+- 官方 Release 与项目支持范围仍仅限未修改的官方 `VirtualDesktop.Android`；自定义 `-TargetPackage` 构建需自行从源码编译，其他包名未经官方验证，不保证兼容。
+- PC 端 Virtual Desktop Streamer `1.34.25.0` 的手柄电量补丁无需重复修补；头显已保存的 `streaming_limits.txt`、`system_gestures.txt` 与 `hand_mesh_fb.bin` 会自动保留。
+- 已通过全套离线测试（272 项工具测试、3 项原生检查、模块 ZIP 校验、Windows PowerShell 5.1 与 `pwsh` 双引擎安装器测试及 Release 整合包哈希校验）；自定义长包名（`> 22` 字节）构建已由 `YukinoStuki2` 在 PICO 4 Pro / PICO OS 5.13.7（Magisk + Zygisk）与客户端 `1.34.25.0`（`10723`）上实机验证通过。
+
 ## 1.3.2 — 2026-12-04
 
 ### 变更与修复

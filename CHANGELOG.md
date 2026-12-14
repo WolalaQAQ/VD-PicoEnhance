@@ -2,6 +2,27 @@
 
 English | [简体中文](CHANGELOG_zh.md)
 
+## 1.3.3 — 2026-12-15
+
+### Changes & Fixes
+- Parameterize the headset target package name for opt-in source builds while keeping official releases pinned to unmodified `VirtualDesktop.Android`:
+  - Pass `-DVDHS_TARGET_PACKAGE=<package>` through CMake for `zygisk/jni`, `mod/native`, and `mixedvr/headset`, and log the bound target package when the Shell gesture hook installs.
+  - Extract `CapabilityTarget.PACKAGE` in `coldstart/` and allow `coldstart/build.ps1 -TargetPackage <package> -OutputPath <dir>` to override it in the build directory without modifying tracked source files.
+  - Add `-TargetPackage <package>` to `zygisk/build.ps1`: validate the Android package name, build in an isolated temporary directory, write `targetPackage=<package>` into staged `module.prop`, update `service.sh` and `customize.sh` via exact line anchors, and output artifacts to `zygisk/dist/custom/<package>/` without touching default `zygisk/dist/vdhs_zygisk.zip`.
+- Update the unified installer (`tools/install-vd-picoenhance.ps1`): read and validate optional `targetPackage=` from `module.prop` (defaulting to `VirtualDesktop.Android`), verify it against the installed module on device, route mesh staging to `/data/data/<targetPackage>/vdhs/`, and include a `-HeadsetOnly` hint when the `pc/` payload is absent.
+- Switch ShadowHook 2.0.1 from an in-tree vendored copy to the `mod/native/third_party/shadowhook` Git submodule and allow `pc/driver/build.ps1` to pick up local OpenVR headers from `OPENVR_ROOT`.
+- Expand CI regression tests: cover arm64 `libc++` long-string (`> 22` bytes) Shell package matching and secondary-process isolation (`test_live_shell.py`, `test_memory_staging.py`), add end-to-end target-package build and isolation checks (`test_target_package.py`), and add custom `targetPackage` / missing-`pc/` installer checks (`test-unified-installer.ps1`).
+- Link the PicoEnhance suite portal in both READMEs and credit `YukinoStuki2` for [PR #3](https://github.com/WolalaQAQ/VD-PicoEnhance/pull/3).
+
+### Design Rationale
+- Parameterizing the package name directly through CMake, generated Java constants, and module metadata avoids bundling third-party package presets or relying on fragile full-file source replacements, while keeping every default release build isolated and unchanged.
+- Reading `targetPackage=` from `module.prop` in `install-vd-picoenhance.ps1` lets one unmodified installer handle both official and custom headset builds without maintaining rewritten script copies.
+
+### Notes & Caveats
+- Official releases and project support remain limited to unmodified `VirtualDesktop.Android`. Custom `-TargetPackage` builds are experimental, require building from source, and do not guarantee compatibility with other package names.
+- Existing PC Virtual Desktop Streamer `1.34.25.0` battery patches do not need to be re-applied; saved `streaming_limits.txt`, `system_gestures.txt`, and `hand_mesh_fb.bin` are preserved.
+- Verified with the full offline test suite (272 tool checks, 3 native checks, module ZIP checks, Windows PowerShell 5.1 + `pwsh` installer checks, and release bundle hash verification); custom long-package (`> 22` bytes) builds were verified on PICO 4 Pro / PICO OS 5.13.7 (Magisk + Zygisk) with client `1.34.25.0` (`10723`) by `YukinoStuki2`.
+
 ## 1.3.2 — 2026-12-04
 
 ### Changes & Fixes
