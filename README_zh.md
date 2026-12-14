@@ -300,6 +300,7 @@ pwsh -File zygisk/dist/custom/<完整包名>/install-vd-picoenhance.ps1 -Headset
 ## 致谢
 
 - [misaka18848](https://github.com/misaka18848)：为普通 PICO 4 完成兼容适配（[PR #1](https://github.com/WolalaQAQ/VD-PicoEnhance/pull/1)）、运行时手势屏蔽开关与中文汉化（[PR #2](https://github.com/WolalaQAQ/VD-PicoEnhance/pull/2)），并在 PICO 4 真机上验证整合版本。
+- [YukinoStuki2](https://github.com/YukinoStuki2)：提出自定义目标包名构建需求，在 [PR #3](https://github.com/WolalaQAQ/VD-PicoEnhance/pull/3) 中贡献了长包名 `libc++` 字符串匹配与进程隔离测试思路，并在 PICO 4 Pro 真机上实测验证参数化构建。
 - [ShadowHook](https://github.com/bytedance/android-inline-hook)：inline hook 运行时。
 - [VDExtra](https://github.com/git-morin/io.github.git_morin.vdextra) 与 [VirtualDesktop-Unlock](https://github.com/ShadowManXR/VirtualDesktop-Unlock)：码率扩展方案参考；本项目复用 VD 原生滑块和设置同步实现。
 - John "topjohnwu" Wu：Magisk / Zygisk 模块 API。

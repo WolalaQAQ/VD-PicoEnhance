@@ -300,6 +300,7 @@ Join the Pico-Enhance community for help, discussion and release announcements.
 ## Acknowledgements
 
 - [misaka18848](https://github.com/misaka18848) for PICO 4 compatibility work in [PR #1](https://github.com/WolalaQAQ/VD-PicoEnhance/pull/1), the runtime gesture-suppression switch and Chinese localization in [PR #2](https://github.com/WolalaQAQ/VD-PicoEnhance/pull/2), and device testing on PICO 4.
+- [YukinoStuki2](https://github.com/YukinoStuki2) for proposing custom-package headset builds, contributing long-package `libc++` string and process-isolation test ideas in [PR #3](https://github.com/WolalaQAQ/VD-PicoEnhance/pull/3), and verifying the parameterized build on PICO 4 Pro.
 - [ShadowHook](https://github.com/bytedance/android-inline-hook) for the inline-hook runtime.
 - [VDExtra](https://github.com/git-morin/io.github.git_morin.vdextra) and [VirtualDesktop-Unlock](https://github.com/ShadowManXR/VirtualDesktop-Unlock) for bitrate-extension references; this project reuses VD's native sliders and settings protocol.
 - John "topjohnwu" Wu for the Magisk / Zygisk module API.
